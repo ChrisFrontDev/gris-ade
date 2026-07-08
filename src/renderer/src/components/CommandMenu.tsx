@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from 'react'
+import type { WorkspaceRoot } from '@shared/types'
+import { repoColor } from '@/lib/repoHue'
+import { openBrowserTab, openFileTab, openTerminalTab } from '../uiStore'
+import { normalizeUrl } from './BrowserTab'
+
+interface FileHit {
+  name: string
+  path: string
+  relPath: string
+}
+
+function looksLikeUrl(q: string): boolean {
+  return /^https?:\/\//i.test(q) || /^localhost(:\d+)?/.test(q) || /^[\w-]+(\.[\w-]+)+([/:?#]|$)/.test(q)
+}
+
+/**
+ * Orca-style "+" launcher: open any file, URL, terminal or agent from one
+ * search box. Typing filters workspace files; URLs open browser tabs.
+ */
+export function CommandMenu({
+  workspace,
+  onClose
+}: {
+  workspace: WorkspaceRoot
+  onClose: () => void
+}): React.JSX.Element {
+  const [query, setQuery] = useState('')
+  const [files, setFiles] = useState<FileHit[]>([])
+  const inputRef = useRef<HTMLInputElement>(null)
+  const activeTask = [...workspace.tasks].reverse().find((t) => t.status === 'active')
+  const agentTargets =
+    activeTask?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (query.length < 2 || looksLikeUrl(query)) {
+      setFiles([])
+      return
+    }
+    const t = setTimeout(() => {
+      void window.gris
+        .invoke('fs:search', { workspaceId: workspace.id, query })
+        .then(({ results }) => setFiles(results))
+        .catch(() => setFiles([]))
+    }, 150)
+    return () => clearTimeout(t)
+  }, [query, workspace.id])
+
+  async function newTerminal(repoId?: string, repoName?: string): Promise<void> {
+    const session = await window.gris.invoke('pty:openScoped', { workspaceId: workspace.id, repoId })
+    openTerminalTab({ ...session, repoName })
+    onClose()
+  }
+
+  async function spawnAgent(agent: 'claude' | 'codex', repoId: string): Promise<void> {
+    if (!activeTask) return
+    const repo = workspace.repos.find((r) => r.id === repoId)
+    const session = await window.gris.invoke('agent:spawn', {
+      workspaceId: workspace.id,
+      taskId: activeTask.id,
+      repoId,
+      agent
+    })
+    openTerminalTab({ ...session, repoName: repo?.name })
+    onClose()
+  }
+
+  const item =
+    'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] hover:bg-accent'
+  const kbd = 'ml-auto font-mono text-[10px] text-muted-foreground/70'
+
+  return (
+    <div className="fixed inset-0 z-50" onClick={onClose}>
+      <div
+        className="absolute left-1/2 top-14 w-[440px] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-panel shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <input
+          ref={inputRef}
+          className="w-full border-b border-border bg-transparent px-4 py-3 text-sm placeholder:text-muted-foreground/60 focus:outline-none"
+          placeholder="Open any file, URL, agent, …"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') onClose()
+            if (e.key === 'Enter') {
+              if (looksLikeUrl(query)) {
+                openBrowserTab(normalizeUrl(query))
+                onClose()
+              } else if (files[0]) {
+                openFileTab(files[0].path)
+                onClose()
+              }
+            }
+          }}
+          spellCheck={false}
+        />
+
+        <div className="max-h-[420px] overflow-y-auto p-1.5">
+          {looksLikeUrl(query) && (
+            <button
+              className={item}
+              onClick={() => {
+                openBrowserTab(normalizeUrl(query))
+                onClose()
+              }}
+            >
+              <span className="font-mono text-muted-foreground">⊕</span>
+              Open <span className="truncate font-mono text-xs">{normalizeUrl(query)}</span>
+              <span className={kbd}>↵</span>
+            </button>
+          )}
+
+          {files.map((file, i) => (
+            <button
+              key={file.path}
+              className={item}
+              onClick={() => {
+                openFileTab(file.path)
+                onClose()
+              }}
+            >
+              <span className="font-mono text-muted-foreground">▤</span>
+              <span className="shrink-0">{file.name}</span>
+              <span className="truncate font-mono text-[11px] text-muted-foreground">
+                {file.relPath}
+              </span>
+              {i === 0 && <span className={kbd}>↵</span>}
+            </button>
+          ))}
+
+          {query.length < 2 && (
+            <>
+              <button className={item} onClick={() => void newTerminal()}>
+                <span className="font-mono text-muted-foreground">⌨</span>
+                New Terminal
+                <span className={kbd}>⌘T</span>
+              </button>
+              <button
+                className={item}
+                onClick={() => {
+                  openBrowserTab('https://www.google.com')
+                  onClose()
+                }}
+              >
+                <span className="font-mono text-muted-foreground">◍</span>
+                New Browser Tab
+                <span className={kbd}>⌘⇧B</span>
+              </button>
+
+              {workspace.repos.length > 0 && (
+                <div className="mx-2.5 my-1.5 border-t border-border" />
+              )}
+              {workspace.repos.map((repo) => (
+                <button
+                  key={repo.id}
+                  className={item}
+                  onClick={() => void newTerminal(repo.id, repo.name)}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ background: repoColor(repo.name) }}
+                  />
+                  Terminal · {repo.name}
+                </button>
+              ))}
+
+              {agentTargets.length > 0 && (
+                <div className="mx-2.5 my-1.5 border-t border-border" />
+              )}
+              {agentTargets.flatMap((worktree) => {
+                const repo = workspace.repos.find((r) => r.id === worktree.repoId)
+                return (['claude', 'codex'] as const).map((agent) => (
+                  <button
+                    key={`${agent}:${worktree.id}`}
+                    className={item}
+                    onClick={() => void spawnAgent(agent, worktree.repoId)}
+                  >
+                    <span className="font-mono text-amber-500/90">✳</span>
+                    {agent === 'claude' ? 'Claude' : 'Codex'}
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                      {repo?.name} · {worktree.branch}
+                    </span>
+                  </button>
+                ))
+              })}
+              {agentTargets.length === 0 && (
+                <p className="px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                  Create a task to launch agents in its worktrees.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

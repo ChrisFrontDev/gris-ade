@@ -1,35 +1,5 @@
 import { useEffect, useRef } from 'react'
-import * as monaco from 'monaco-editor'
-import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
-
-// diff rendering only needs the base editor worker — no language services
-self.MonacoEnvironment = {
-  getWorker: () => new editorWorker()
-}
-
-const LANGUAGE_BY_EXT: Record<string, string> = {
-  ts: 'typescript',
-  tsx: 'typescript',
-  js: 'javascript',
-  jsx: 'javascript',
-  json: 'json',
-  css: 'css',
-  html: 'html',
-  md: 'markdown',
-  yml: 'yaml',
-  yaml: 'yaml',
-  py: 'python',
-  rb: 'ruby',
-  go: 'go',
-  rs: 'rust',
-  sh: 'shell',
-  sql: 'sql'
-}
-
-function languageFor(path: string): string {
-  const ext = path.split('.').pop() ?? ''
-  return LANGUAGE_BY_EXT[ext] ?? 'plaintext'
-}
+import { languageFor, monaco } from '@/lib/monacoSetup'
 
 /** Monaco diff editor — loaded lazily as its own chunk so app startup
  *  never pays Monaco's bundle cost. */
@@ -54,7 +24,7 @@ export default function MonacoDiff({
       readOnly: true,
       renderSideBySide: true,
       automaticLayout: true,
-      theme: 'vs-dark',
+      theme: 'gris-dark',
       hideUnchangedRegions: { enabled: true },
       minimap: { enabled: false },
       scrollBeyondLastLine: false

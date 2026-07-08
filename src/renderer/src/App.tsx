@@ -4,26 +4,38 @@ import type { WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { activeWorkspace, useAppState } from './store'
-import { activateTab, closeTab, markTerminalExited, openTerminalTab, useUi, type Tab } from './uiStore'
+import {
+  activateTab,
+  closeTab,
+  markTerminalExited,
+  openBrowserTab,
+  openTerminalTab,
+  useUi,
+  type Tab
+} from './uiStore'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { FilePanel } from './components/FilePanel'
 import { Term } from './components/Term'
 import { TaskWizard } from './components/TaskWizard'
+import { BrowserTab } from './components/BrowserTab'
+import { CommandMenu } from './components/CommandMenu'
+import { EditorTab } from './components/EditorTab'
 import { ReviewView } from './screens/ReviewView'
 import { WorkspaceView } from './screens/WorkspaceView'
 
-function TabStrip({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Element {
+function TabStrip({
+  workspace,
+  onOpenMenu
+}: {
+  workspace: WorkspaceRoot
+  onOpenMenu: () => void
+}): React.JSX.Element {
   const ui = useUi()
-
-  async function newTerminal(repoId?: string, repoName?: string): Promise<void> {
-    const session = await window.gris.invoke('pty:openScoped', { workspaceId: workspace.id, repoId })
-    openTerminalTab({ ...session, repoName })
-  }
 
   return (
     <div
-      className="flex h-11 shrink-0 items-center gap-0.5 border-b border-border px-2"
+      className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-2"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       {ui.tabs.map((tab: Tab) => (
@@ -38,19 +50,26 @@ function TabStrip({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Elemen
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           onClick={() => activateTab(tab.id)}
         >
-          {tab.kind === 'terminal' && (
+          {(tab.kind === 'terminal' || tab.kind === 'editor') && tab.repoName && (
             <span
               className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{
-                background: tab.repoName ? repoColor(tab.repoName) : 'oklch(0.6 0.02 260)'
-              }}
+              style={{ background: repoColor(tab.repoName) }}
             />
           )}
+          {tab.kind === 'browser' && (
+            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">◍</span>
+          )}
           <span
-            className={cn('truncate text-xs', tab.kind === 'terminal' && 'font-mono text-[11px]')}
+            className={cn(
+              'truncate text-xs',
+              (tab.kind === 'terminal' || tab.kind === 'editor') && 'font-mono text-[11px]'
+            )}
           >
             {tab.label}
           </span>
+          {tab.kind === 'editor' && tab.dirty && (
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-foreground/70" title="unsaved" />
+          )}
           {tab.kind !== 'overview' && (
             <button
               className="ml-0.5 shrink-0 rounded px-0.5 leading-none text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100"
@@ -64,31 +83,14 @@ function TabStrip({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Elemen
           )}
         </div>
       ))}
-      <div className="relative" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-        <select
-          className="w-7 cursor-pointer appearance-none rounded-md border-0 bg-transparent px-2 py-1 text-center text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-          value=""
-          title="New terminal…"
-          onChange={(e) => {
-            const value = e.target.value
-            if (value === '') return
-            if (value === '__root__') void newTerminal()
-            else {
-              const repo = workspace.repos.find((r) => r.id === value)
-              void newTerminal(value, repo?.name)
-            }
-            e.target.value = ''
-          }}
-        >
-          <option value="">+</option>
-          <option value="__root__">terminal: effective root</option>
-          {workspace.repos.map((repo) => (
-            <option key={repo.id} value={repo.id}>
-              terminal: {repo.name}
-            </option>
-          ))}
-        </select>
-      </div>
+      <button
+        className="shrink-0 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        title={`Open any file, URL, agent… (workspace: ${workspace.name})`}
+        onClick={onOpenMenu}
+      >
+        +
+      </button>
     </div>
   )
 }
@@ -98,10 +100,34 @@ export default function App(): React.JSX.Element {
   const workspace = activeWorkspace(state)
   const ui = useUi()
   const [showWizard, setShowWizard] = useState(false)
+  const [showMenu, setShowMenu] = useState(false)
 
   useEffect(() => {
     return window.gris.on(PUSH.ptyExit, ({ id }) => markTerminalExited(id))
   }, [])
+
+  // global shortcuts: ⌘T terminal · ⌘⇧B browser · ⌘K launcher
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.metaKey || e.ctrlKey)) return
+      if (e.key === 't' && !e.shiftKey) {
+        e.preventDefault()
+        if (workspace) {
+          void window.gris
+            .invoke('pty:openScoped', { workspaceId: workspace.id })
+            .then((session) => openTerminalTab(session))
+        }
+      } else if (e.key.toLowerCase() === 'b' && e.shiftKey) {
+        e.preventDefault()
+        openBrowserTab('https://www.google.com')
+      } else if (e.key === 'k') {
+        e.preventDefault()
+        setShowMenu((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [workspace])
 
   if (!workspace || !state) {
     return (
@@ -135,10 +161,10 @@ export default function App(): React.JSX.Element {
         <Sidebar state={state} onNewTask={() => setShowWizard(true)} />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <TabStrip workspace={workspace} />
+          <TabStrip workspace={workspace} onOpenMenu={() => setShowMenu(true)} />
           <div className="relative min-h-0 flex-1">
-            {/* overview / review render only when active; terminals stay
-                mounted so xterm keeps its scrollback across tab switches */}
+            {/* overview / review render only when active; terminals, editors
+                and browsers stay mounted so their state survives tab switches */}
             {activeTab.kind === 'overview' && (
               <div className="h-full overflow-y-auto p-4">
                 <WorkspaceView workspace={workspace} state={state} />
@@ -156,16 +182,26 @@ export default function App(): React.JSX.Element {
                 ) : null
               })()}
             {ui.tabs
-              .filter((t): t is Extract<Tab, { kind: 'terminal' }> => t.kind === 'terminal')
+              .filter(
+                (t): t is Extract<Tab, { kind: 'terminal' | 'editor' | 'browser' }> =>
+                  t.kind === 'terminal' || t.kind === 'editor' || t.kind === 'browser'
+              )
               .map((tab) => (
                 <div
                   key={tab.id}
                   className={cn(
-                    'absolute inset-0 bg-term p-1',
+                    'absolute inset-0 bg-term',
+                    tab.kind === 'terminal' && 'p-1',
                     tab.id !== ui.activeTabId && 'invisible'
                   )}
                 >
-                  <Term ptyId={tab.ptyId} />
+                  {tab.kind === 'terminal' ? (
+                    <Term ptyId={tab.ptyId} />
+                  ) : tab.kind === 'editor' ? (
+                    <EditorTab path={tab.path} />
+                  ) : (
+                    <BrowserTab tabId={tab.id} initialUrl={tab.url} />
+                  )}
                 </div>
               ))}
           </div>
@@ -177,6 +213,7 @@ export default function App(): React.JSX.Element {
       <StatusBar workspace={workspace} state={state} />
 
       {showWizard && <TaskWizard workspace={workspace} onClose={() => setShowWizard(false)} />}
+      {showMenu && <CommandMenu workspace={workspace} onClose={() => setShowMenu(false)} />}
     </div>
   )
 }

@@ -113,6 +113,15 @@ export interface Actions {
   }
   /** Reveal a path in Finder. */
   'fs:reveal': { req: { path: string }; res: void }
+  /** Read a file for the editor. */
+  'fs:read': { req: { path: string }; res: { content: string; binary: boolean } }
+  /** Write editor contents back. Only paths inside a workspace are allowed. */
+  'fs:write': { req: { path: string; content: string }; res: void }
+  /** Name-substring file search across the workspace (bounded walk). */
+  'fs:search': {
+    req: { workspaceId: string; query: string }
+    res: { results: Array<{ name: string; path: string; relPath: string }> }
+  }
 
   /** Changed files for every ready worktree of a task, grouped per repo. */
   'diff:task': {

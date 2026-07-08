@@ -15,7 +15,9 @@ export function createMainWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      // browser tabs are <webview> guests (isolated, no node integration)
+      webviewTag: true
     }
   })
 

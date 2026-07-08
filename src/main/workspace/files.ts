@@ -1,5 +1,5 @@
-import { readdir, stat } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { join, relative, sep } from 'node:path'
 import type { WorkspaceRoot } from '@shared/types'
 import { runGit } from '../git/exec'
 import { resolveOwner } from './ownership'
@@ -50,6 +50,62 @@ export async function listDir(workspace: WorkspaceRoot, dirPath: string): Promis
   return entries.sort((a, b) =>
     a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1
   )
+}
+
+export async function readFileForEditor(path: string): Promise<{ content: string; binary: boolean }> {
+  const buffer = await readFile(path)
+  const binary = buffer.subarray(0, 8192).includes(0)
+  return binary ? { content: '', binary } : { content: buffer.toString('utf8'), binary }
+}
+
+function insideWorkspace(workspaces: WorkspaceRoot[], path: string): boolean {
+  return workspaces.some((w) => path === w.path || path.startsWith(w.path + sep))
+}
+
+export async function writeFileFromEditor(
+  workspaces: WorkspaceRoot[],
+  path: string,
+  content: string
+): Promise<void> {
+  if (!insideWorkspace(workspaces, path)) {
+    throw new Error('Refusing to write outside registered workspaces')
+  }
+  await writeFile(path, content, 'utf8')
+}
+
+const SEARCH_SKIP = new Set(['node_modules', '.git', 'dist', 'out', 'build', 'tmp', '.venv', 'venv'])
+const SEARCH_MAX_RESULTS = 25
+const SEARCH_MAX_DIRS = 4000
+
+export async function searchFiles(
+  workspace: WorkspaceRoot,
+  query: string
+): Promise<Array<{ name: string; path: string; relPath: string }>> {
+  const needle = query.toLowerCase()
+  const results: Array<{ name: string; path: string; relPath: string }> = []
+  const queue: string[] = [workspace.path]
+  let visited = 0
+
+  while (queue.length > 0 && results.length < SEARCH_MAX_RESULTS && visited < SEARCH_MAX_DIRS) {
+    const dir = queue.shift()!
+    visited++
+    let dirents
+    try {
+      dirents = await readdir(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const d of dirents) {
+      if (results.length >= SEARCH_MAX_RESULTS) break
+      const path = join(dir, d.name)
+      if (d.isDirectory()) {
+        if (!d.name.startsWith('.') && !SEARCH_SKIP.has(d.name)) queue.push(path)
+      } else if (d.name.toLowerCase().includes(needle)) {
+        results.push({ name: d.name, path, relPath: relative(workspace.path, path) })
+      }
+    }
+  }
+  return results
 }
 
 async function markIgnored(

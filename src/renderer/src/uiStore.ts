@@ -10,6 +10,8 @@ export type Tab =
   | { id: 'overview'; kind: 'overview'; label: string }
   | { id: string; kind: 'review'; label: string; taskId: string }
   | { id: string; kind: 'terminal'; label: string; ptyId: string; cwd: string; repoName?: string }
+  | { id: string; kind: 'editor'; label: string; path: string; repoName?: string; dirty?: boolean }
+  | { id: string; kind: 'browser'; label: string; url: string }
 
 interface UiState {
   tabs: Tab[]
@@ -69,6 +71,51 @@ export function openTerminalTab(session: {
       { id, kind: 'terminal', label: session.label, ptyId: session.id, cwd: session.cwd, repoName: session.repoName }
     ],
     activeTabId: id
+  })
+}
+
+export function openFileTab(path: string, repoName?: string): void {
+  const id = `file:${path}`
+  if (!state.tabs.some((t) => t.id === id)) {
+    const label = path.split('/').pop() ?? path
+    set({
+      ...state,
+      tabs: [...state.tabs, { id, kind: 'editor', label, path, repoName }],
+      activeTabId: id
+    })
+  } else {
+    activateTab(id)
+  }
+}
+
+export function setEditorDirty(path: string, dirty: boolean): void {
+  set({
+    ...state,
+    tabs: state.tabs.map((t) => (t.kind === 'editor' && t.path === path ? { ...t, dirty } : t))
+  })
+}
+
+let browserCounter = 0
+
+export function openBrowserTab(url: string): void {
+  const id = `browser:${++browserCounter}`
+  let label: string
+  try {
+    label = new URL(url).host || url
+  } catch {
+    label = url
+  }
+  set({
+    ...state,
+    tabs: [...state.tabs, { id, kind: 'browser', label, url }],
+    activeTabId: id
+  })
+}
+
+export function setBrowserLabel(id: string, label: string): void {
+  set({
+    ...state,
+    tabs: state.tabs.map((t) => (t.id === id && t.kind === 'browser' ? { ...t, label } : t))
   })
 }
 

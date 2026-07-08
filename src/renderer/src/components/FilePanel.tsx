@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
+import { openFileTab } from '../uiStore'
 
 interface Entry {
   name: string
@@ -44,7 +45,10 @@ export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
   }, [workspace.path, load])
 
   function toggle(entry: Entry): void {
-    if (entry.kind !== 'dir') return
+    if (entry.kind !== 'dir') {
+      openFileTab(entry.path, repoNameFor(entry.ownerRepoId))
+      return
+    }
     setExpanded((prev) => {
       const next = new Set(prev)
       if (next.has(entry.path)) {
@@ -76,7 +80,7 @@ export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
             style={{ paddingLeft: `${depth * 14 + 6}px` }}
             onClick={() => toggle(entry)}
             onDoubleClick={() => void window.gris.invoke('fs:reveal', { path: entry.path })}
-            title={`${entry.path}${entry.ignored ? '\n(gitignored)' : ''}\ndouble-click: reveal in Finder`}
+            title={`${entry.path}${entry.ignored ? '\n(gitignored)' : ''}\nclick: ${entry.kind === 'dir' ? 'expand' : 'open in editor'} · double-click: reveal in Finder`}
           >
             {entry.kind === 'dir' ? (
               <span

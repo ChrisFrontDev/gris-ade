@@ -97,3 +97,96 @@ body {
 .ignored-entry {
   @apply italic text-muted-foreground/60;
 }
+
+/* rendered markdown (editor "view" mode) */
+.md-view {
+  max-width: 46rem;
+  line-height: 1.65;
+  font-size: 14px;
+}
+.md-view h1,
+.md-view h2,
+.md-view h3,
+.md-view h4 {
+  font-weight: 600;
+  margin: 1.4em 0 0.5em;
+  line-height: 1.25;
+}
+.md-view h1 {
+  font-size: 1.6em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.3em;
+}
+.md-view h2 {
+  font-size: 1.3em;
+}
+.md-view h3 {
+  font-size: 1.1em;
+}
+.md-view p,
+.md-view ul,
+.md-view ol,
+.md-view blockquote,
+.md-view table {
+  margin: 0.6em 0;
+}
+.md-view ul,
+.md-view ol {
+  padding-left: 1.5em;
+}
+.md-view ul {
+  list-style: disc;
+}
+.md-view ol {
+  list-style: decimal;
+}
+.md-view a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md-view code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: oklch(1 0 0 / 8%);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.md-view pre {
+  background: oklch(0.13 0.01 265);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.8em 1em;
+  overflow-x: auto;
+  margin: 0.8em 0;
+}
+.md-view pre code {
+  background: transparent;
+  padding: 0;
+}
+.md-view blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 1em;
+  color: var(--muted-foreground);
+}
+.md-view table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.md-view th,
+.md-view td {
+  border: 1px solid var(--border);
+  padding: 0.35em 0.7em;
+  text-align: left;
+}
+.md-view th {
+  background: oklch(1 0 0 / 4%);
+}
+.md-view hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 1.5em 0;
+}
+.md-view img {
+  max-width: 100%;
+}
