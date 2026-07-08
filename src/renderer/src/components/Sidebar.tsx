@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { AppState, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
-import { openTerminalTab } from '../uiStore'
+import { openMissionControl, openTerminalTab } from '../uiStore'
 
 /**
  * Orca-style rail: every workspace listed, its registered repos nested
@@ -47,6 +47,13 @@ export function Sidebar({
             Workspaces
           </span>
           <div className="flex items-center gap-1">
+            <button
+              className="rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="Mission control — everything happening across workspaces (⌘⇧M)"
+              onClick={openMissionControl}
+            >
+              ◎
+            </button>
             <button
               className="rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
               title="New task with linked worktrees (active workspace)"

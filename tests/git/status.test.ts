@@ -43,6 +43,42 @@ describe('parsePorcelainV2', () => {
     ].join('\n')
     expect(parsePorcelainV2('r', out).staged).toEqual(['new-name.ts'])
   })
+
+  it('captures upstream and ahead/behind counts', () => {
+    const out = [
+      '# branch.oid abc123',
+      '# branch.head main',
+      '# branch.upstream origin/main',
+      '# branch.ab +3 -1',
+      ''
+    ].join('\n')
+    const status = parsePorcelainV2('r', out)
+    expect(status).toMatchObject({
+      upstream: 'origin/main',
+      hasUpstream: true,
+      ahead: 3,
+      behind: 1
+    })
+  })
+
+  it('reports no upstream distinctly from "in sync"', () => {
+    const out = ['# branch.oid abc123', '# branch.head main', ''].join('\n')
+    const status = parsePorcelainV2('r', out)
+    expect(status).toMatchObject({ upstream: null, hasUpstream: false, ahead: 0, behind: 0 })
+  })
+
+  it('routes unmerged entries into conflicted AND unstaged', () => {
+    const out = [
+      '# branch.oid abc123',
+      '# branch.head main',
+      'u UU N... 100644 100644 100644 100644 aaa bbb ccc conflicted.ts',
+      ''
+    ].join('\n')
+    const status = parsePorcelainV2('r', out)
+    expect(status.conflicted).toEqual(['conflicted.ts'])
+    expect(status.unstaged).toEqual(['conflicted.ts'])
+    expect(status.dirty).toBe(true)
+  })
 })
 
 describe('getRepoStatus against a real repo', () => {

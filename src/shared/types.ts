@@ -125,6 +125,92 @@ export interface RepoGitStatus {
   staged: string[]
   unstaged: string[]
   untracked: string[]
+  /** tracking branch, e.g. 'origin/main'; null when none is configured */
+  upstream: string | null
+  /** distinguishes "in sync" (ahead 0, upstream set) from "never published" */
+  hasUpstream: boolean
+  ahead: number
+  behind: number
+  /** unmerged paths (also included in unstaged for existing consumers) */
+  conflicted: string[]
+}
+
+/** Scope of one git operation: a repo's primary checkout, or one task worktree. */
+export interface GitTarget {
+  workspaceId: string
+  repoId: string
+  worktreeId?: string
+}
+
+/** One changed file in a diff listing (task review, git panel, commit detail). */
+export interface DiffFileEntry {
+  path: string
+  status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
+  additions: number
+  deletions: number
+}
+
+/** Before/after contents of one file for the Monaco diff editor. */
+export interface FileVersions {
+  before: string
+  after: string
+  binary: boolean
+}
+
+/** One local branch, as listed in the git panel. */
+export interface GitBranchEntry {
+  name: string
+  sha: string
+  isHead: boolean
+  upstream?: string
+  ahead?: number
+  behind?: number
+  /** absolute worktree path when the branch is checked out somewhere —
+   *  git allows one checkout per branch, so these rows can't be switched to */
+  checkedOutAt?: string
+}
+
+/** One commit in the history view. */
+export interface GitCommitEntry {
+  sha: string
+  shortSha: string
+  parents: string[]
+  author: string
+  date: string
+  subject: string
+}
+
+/** Outcome of a remote git operation, classified for actionable UI messages. */
+export type SyncResult =
+  | { ok: true; output: string }
+  | {
+      ok: false
+      code: 'NO_UPSTREAM' | 'NEEDS_MERGE' | 'REJECTED_NON_FF' | 'CONFLICTS' | 'AUTH' | 'OTHER'
+      message: string
+    }
+
+/** A live agent PTY session. id doubles as the pty id. Transient. */
+export interface AgentSessionRecord {
+  id: string
+  workspaceId: string
+  taskId: string
+  repoId: string
+  worktreeId: string
+  agent: 'claude' | 'codex'
+  status: 'running' | 'exited'
+  exitCode?: number
+  startedAt: string
+  endedAt?: string
+}
+
+/** A shim-blocked remote git op awaiting user approval. Transient.
+ *  ts/command/cwd is the identity triple agent:approveRemote expects. */
+export interface PendingRemoteOp {
+  workspaceId: string
+  taskId: string
+  ts: string
+  command: string
+  cwd: string
 }
 
 /** Where a command is asked to run. */
@@ -217,11 +303,20 @@ export interface AppState {
   lastCommandRun?: CommandRun
   /** shim-bypass flags from transcript scanning. Transient. */
   violations: BypassViolation[]
+  /** worktreeId → live git status for ready task worktrees. Transient. */
+  worktreeGitStatus: Record<string, RepoGitStatus>
+  /** running + recently exited agent PTY sessions. Transient. */
+  agentSessions: AgentSessionRecord[]
+  /** shim-blocked remote ops awaiting approval, across all tasks. Transient. */
+  pendingRemoteOps: PendingRemoteOp[]
 }
 
 export const INITIAL_APP_STATE: AppState = {
   workspaces: [],
   gitStatus: {},
   testStatus: {},
-  violations: []
+  violations: [],
+  worktreeGitStatus: {},
+  agentSessions: [],
+  pendingRemoteOps: []
 }

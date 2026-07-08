@@ -1,6 +1,7 @@
 import type { WorkspaceRoot } from '@shared/types'
 import { createPty } from '../terminal/pty'
 import { ensureShims, shimEnv } from '../terminal/shim'
+import { markAgentExited, registerAgentSession } from './sessions'
 
 export type AgentCli = 'claude' | 'codex'
 
@@ -27,7 +28,16 @@ export async function spawnAgent(
     cwd: worktree.path,
     shell: agent,
     args: [],
-    env: shimEnv(taskId)
+    env: shimEnv(taskId),
+    onExit: markAgentExited
+  })
+  registerAgentSession({
+    id,
+    workspaceId: workspace.id,
+    taskId,
+    repoId,
+    worktreeId: worktree.id,
+    agent
   })
   return { id, cwd: worktree.path, label: `${agent} · ${repo?.name ?? repoId}` }
 }

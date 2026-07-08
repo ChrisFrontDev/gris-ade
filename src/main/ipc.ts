@@ -12,10 +12,18 @@ import {
   unregisterRepo
 } from './workspace/registry'
 import { approveAndRun, listBlockedOps } from './agents/approvals'
+import { refreshPendingOps } from './agents/pendingOps'
 import { spawnAgent } from './agents/spawn'
 import { resolveTargets, runScoped } from './commands/runner'
-import { fileVersions, listChangedFiles } from './git/diff'
+import { checkoutBranch, createBranch, listBranches } from './git/branches'
+import { fileDiffVersions, fileVersions, listChangedFiles } from './git/diff'
 import { runGit } from './git/exec'
+import { commitFileVersions, commitFiles, listCommits } from './git/log'
+import { resolveCheckout } from './git/scope'
+import { commit, stagePaths, unstagePaths } from './git/stage'
+import { getRepoStatus } from './git/status'
+import { fetchRemote, pullRemote, pushRemote, remoteInfo } from './git/sync'
+import { refreshGitStatus } from './workspace/registry'
 import { excludeWorktreesDir } from './tasks/effectiveRoot'
 import {
   cleanupPlan,
@@ -133,6 +141,7 @@ export function registerIpcHandlers(): void {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
     const result = await approveAndRun(workspace, taskId, op)
+    await refreshPendingOps()
     return { exitCode: result.exitCode }
   })
 
@@ -195,6 +204,95 @@ export function registerIpcHandlers(): void {
     const repo = workspace.repos.find((r) => r.id === worktree.repoId)
     const base = baseRef ?? worktree.baseRef ?? repo?.baseBranch ?? 'main'
     return fileVersions(worktree.path, base, path)
+  })
+
+  // --- interactive git (user-initiated; audited via the onGitCall bridge) ---
+
+  handle('git:status', async (target) => {
+    const { dir, worktree } = resolveCheckout(target)
+    const [status, remote] = await Promise.all([
+      getRepoStatus(worktree ? worktree.id : target.repoId, dir),
+      remoteInfo(dir)
+    ])
+    return { status, remote: remote.remote }
+  })
+  handle('git:stage', async ({ paths, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    await stagePaths(dir, paths)
+    await refreshGitStatus(target.workspaceId)
+  })
+  handle('git:unstage', async ({ paths, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    await unstagePaths(dir, paths)
+    await refreshGitStatus(target.workspaceId)
+  })
+  handle('git:commit', async ({ message, amend, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    const result = await commit(dir, message, { amend })
+    await refreshGitStatus(target.workspaceId)
+    return result
+  })
+  handle('git:branches', async (target) => {
+    const { dir } = resolveCheckout(target)
+    return { branches: await listBranches(dir) }
+  })
+  handle('git:createBranch', async ({ name, from, checkout, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    await createBranch(dir, name, from, checkout)
+    await refreshGitStatus(target.workspaceId)
+  })
+  handle('git:checkout', async ({ ref, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    await checkoutBranch(dir, ref)
+    await refreshGitStatus(target.workspaceId)
+  })
+  handle('git:fetch', async (target) => {
+    const { dir } = resolveCheckout(target)
+    const result = await fetchRemote(dir)
+    await refreshGitStatus(target.workspaceId)
+    return result
+  })
+  handle('git:pull', async ({ ffOnly, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    const result = await pullRemote(dir, { ffOnly })
+    await refreshGitStatus(target.workspaceId)
+    return result
+  })
+  handle('git:push', async ({ setUpstream, ...target }) => {
+    const { dir, worktree } = resolveCheckout(target)
+    let result
+    if (setUpstream) {
+      const status = await getRepoStatus(worktree ? worktree.id : target.repoId, dir)
+      if (!status.branch) {
+        result = { ok: false as const, code: 'OTHER' as const, message: 'Cannot push a detached HEAD' }
+      } else {
+        result = await pushRemote(dir, { setUpstream: true, branch: status.branch })
+      }
+    } else {
+      result = await pushRemote(dir)
+    }
+    await refreshGitStatus(target.workspaceId)
+    return result
+  })
+  handle('git:log', async ({ limit, skip, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    return { commits: await listCommits(dir, { limit, skip }) }
+  })
+  handle('git:commitFiles', async ({ sha, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    return { files: await commitFiles(dir, sha) }
+  })
+  handle('git:commitFile', async ({ sha, path, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    return commitFileVersions(dir, sha, path)
+  })
+  handle('git:fileDiff', async ({ path, staged, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    return fileDiffVersions(dir, path, staged ?? false)
+  })
+  handle('git:refreshStatus', async ({ workspaceId }) => {
+    const ids = workspaceId ? [workspaceId] : getState().workspaces.map((w) => w.id)
+    await Promise.allSettled(ids.map((id) => refreshGitStatus(id)))
   })
 
   handle('pty:create', (req) => createPty(req))

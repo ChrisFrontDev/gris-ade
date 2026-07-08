@@ -1,4 +1,6 @@
-import { runGit } from './exec'
+import type { GitBranchEntry } from '@shared/types'
+import { GitError, runGit, withRepoLock } from './exec'
+import { listWorktrees } from './worktrees'
 
 export async function branchExists(repoDir: string, branch: string): Promise<boolean> {
   const res = await runGit(repoDir, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], {
@@ -24,4 +26,76 @@ export async function isDetachedHead(repoDir: string): Promise<boolean> {
 export async function resolveRef(repoDir: string, ref: string): Promise<string> {
   const res = await runGit(repoDir, ['rev-parse', '--verify', `${ref}^{commit}`])
   return res.stdout.trim()
+}
+
+/**
+ * All local branches with tracking info, plus which worktree (if any) has
+ * each branch checked out — git allows one checkout per branch, so the UI
+ * disables switching to those. %(HEAD) marks the branch of the dir we run
+ * in, so isHead is correct per-checkout.
+ */
+export async function listBranches(dir: string): Promise<GitBranchEntry[]> {
+  const format =
+    '%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(upstream:track)%00%(HEAD)'
+  const [refs, worktrees] = await Promise.all([
+    runGit(dir, ['for-each-ref', 'refs/heads', `--format=${format}`]),
+    listWorktrees(dir)
+  ])
+  const checkoutByBranch = new Map<string, string>()
+  for (const wt of worktrees) {
+    if (wt.branch) checkoutByBranch.set(wt.branch, wt.path)
+  }
+
+  const entries: GitBranchEntry[] = []
+  for (const line of refs.stdout.split('\n')) {
+    if (line === '') continue
+    const [name, sha, upstream, track, head] = line.split('\0')
+    if (!name || !sha) continue
+    const entry: GitBranchEntry = { name, sha, isHead: head === '*' }
+    if (upstream) entry.upstream = upstream
+    // track looks like "[ahead 2, behind 1]", "[gone]" or ""
+    const ahead = /ahead (\d+)/.exec(track ?? '')
+    const behind = /behind (\d+)/.exec(track ?? '')
+    if (ahead) entry.ahead = Number(ahead[1])
+    if (behind) entry.behind = Number(behind[1])
+    const checkedOutAt = checkoutByBranch.get(name)
+    if (checkedOutAt) entry.checkedOutAt = checkedOutAt
+    entries.push(entry)
+  }
+  return entries.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Create a branch (from an optional start ref), optionally switching to it. */
+export async function createBranch(
+  dir: string,
+  name: string,
+  from: string | undefined,
+  checkout: boolean
+): Promise<void> {
+  await withRepoLock(dir, async () => {
+    const start = from ? [from] : []
+    if (checkout) await runGit(dir, ['switch', '-c', name, ...start])
+    else await runGit(dir, ['branch', name, ...start])
+  })
+}
+
+/** Switch this checkout to an existing branch. */
+export async function checkoutBranch(dir: string, ref: string): Promise<void> {
+  try {
+    await runGit(dir, ['switch', ref])
+  } catch (err) {
+    if (err instanceof GitError) {
+      // "already checked out at" (older git) / "already used by worktree at" (newer)
+      const match = /already (?:checked out|used by worktree) at '([^']+)'/.exec(
+        err.result.stderr
+      )
+      if (match) {
+        throw new Error(
+          `Branch '${ref}' is checked out in another worktree (${match[1]}). ` +
+            'Git allows one checkout per branch.'
+        )
+      }
+    }
+    throw err
+  }
 }

@@ -1,4 +1,6 @@
 import { app, BrowserWindow } from 'electron'
+import { startPendingOpsWatcher } from './agents/pendingOps'
+import { registerGitAudit } from './git/auditBridge'
 import { registerIpcHandlers } from './ipc'
 import { flushPersist, loadPersistedState, schedulePersist } from './persistence'
 import { getState, onPersist, replaceState } from './store'
@@ -17,6 +19,8 @@ async function main(): Promise<void> {
   replaceState(await loadPersistedState())
   onPersist(schedulePersist)
   registerIpcHandlers()
+  registerGitAudit()
+  void startPendingOpsWatcher()
 
   const { createMainWindow } = await import('./windows')
   createMainWindow()

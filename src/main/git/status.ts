@@ -11,9 +11,14 @@ export function parsePorcelainV2(repoId: string, output: string): RepoGitStatus 
   let branch: string | null = null
   let detached = false
   let headSha = ''
+  let upstream: string | null = null
+  let hasUpstream = false
+  let ahead = 0
+  let behind = 0
   const staged: string[] = []
   const unstaged: string[] = []
   const untracked: string[] = []
+  const conflicted: string[] = []
 
   for (const line of output.split('\n')) {
     if (line === '') continue
@@ -28,6 +33,16 @@ export function parsePorcelainV2(repoId: string, output: string): RepoGitStatus 
       } else {
         branch = head
       }
+    } else if (line.startsWith('# branch.upstream ')) {
+      upstream = line.slice('# branch.upstream '.length)
+      hasUpstream = true
+    } else if (line.startsWith('# branch.ab ')) {
+      // "# branch.ab +A -B"
+      const match = /^# branch\.ab \+(\d+) -(\d+)$/.exec(line)
+      if (match) {
+        ahead = Number(match[1])
+        behind = Number(match[2])
+      }
     } else if (line.startsWith('1 ') || line.startsWith('2 ')) {
       // ordinary or rename/copy entry: "<1|2> <XY> <sub> ... <path>[\t<origPath>]"
       const xy = line.slice(2, 4)
@@ -38,8 +53,9 @@ export function parsePorcelainV2(repoId: string, output: string): RepoGitStatus 
       if (xy[0] !== '.') staged.push(path)
       if (xy[1] !== '.') unstaged.push(path)
     } else if (line.startsWith('u ')) {
-      // unmerged: treat as unstaged work
+      // unmerged: conflicted, and still unstaged work for existing consumers
       const path = line.split(' ').slice(10).join(' ')
+      conflicted.push(path)
       unstaged.push(path)
     } else if (line.startsWith('? ')) {
       untracked.push(line.slice(2))
@@ -54,7 +70,12 @@ export function parsePorcelainV2(repoId: string, output: string): RepoGitStatus 
     dirty: staged.length > 0 || unstaged.length > 0 || untracked.length > 0,
     staged,
     unstaged,
-    untracked
+    untracked,
+    upstream,
+    hasUpstream,
+    ahead,
+    behind,
+    conflicted
   }
 }
 

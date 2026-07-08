@@ -5,10 +5,17 @@ import type {
   CommandProfile,
   CommandResult,
   CommandTarget,
+  DiffFileEntry,
+  FileVersions,
+  GitBranchEntry,
+  GitCommitEntry,
+  GitTarget,
   ProfileCommandKind,
+  RepoGitStatus,
   RepoRole,
   RepoTaskPlan,
-  RepoTaskSpec
+  RepoTaskSpec,
+  SyncResult
 } from './types'
 
 /**
@@ -169,6 +176,30 @@ export interface Actions {
     res: { before: string; after: string; binary: boolean }
   }
 
+  /** Live status + remote presence for one checkout (repo or task worktree). */
+  'git:status': { req: GitTarget; res: { status: RepoGitStatus; remote: string | null } }
+  'git:stage': { req: GitTarget & { paths: string[] }; res: void }
+  'git:unstage': { req: GitTarget & { paths: string[] }; res: void }
+  'git:commit': { req: GitTarget & { message: string; amend?: boolean }; res: { sha: string } }
+  'git:branches': { req: GitTarget; res: { branches: GitBranchEntry[] } }
+  'git:createBranch': {
+    req: GitTarget & { name: string; from?: string; checkout: boolean }
+    res: void
+  }
+  'git:checkout': { req: GitTarget & { ref: string }; res: void }
+  /** Remote ops return a classified result instead of throwing — the UI
+   *  turns codes into actionable guidance. */
+  'git:fetch': { req: GitTarget; res: SyncResult }
+  'git:pull': { req: GitTarget & { ffOnly?: boolean }; res: SyncResult }
+  'git:push': { req: GitTarget & { setUpstream?: boolean }; res: SyncResult }
+  'git:log': { req: GitTarget & { limit: number; skip: number }; res: { commits: GitCommitEntry[] } }
+  'git:commitFiles': { req: GitTarget & { sha: string }; res: { files: DiffFileEntry[] } }
+  'git:commitFile': { req: GitTarget & { sha: string; path: string }; res: FileVersions }
+  /** Working-copy preview: HEAD vs working tree, or HEAD vs index (staged). */
+  'git:fileDiff': { req: GitTarget & { path: string; staged?: boolean }; res: FileVersions }
+  /** Recompute gitStatus + worktreeGitStatus; workspaceId omitted = all. */
+  'git:refreshStatus': { req: { workspaceId?: string }; res: void }
+
   'pty:create': {
     req: { cwd?: string; shell?: string; args?: string[]; cols?: number; rows?: number }
     res: { id: string }
@@ -194,7 +225,8 @@ export const ALLOWED_INVOKE_PREFIXES = [
   'agent:',
   'diff:',
   'profile:',
-  'fs:'
+  'fs:',
+  'git:'
 ] as const
 
 /** Push channels (main → renderer). */

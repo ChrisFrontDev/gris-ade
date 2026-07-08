@@ -9,6 +9,7 @@ import {
   closeTab,
   markTerminalExited,
   openBrowserTab,
+  openMissionControl,
   openTerminalTab,
   tabsForWorkspace,
   useUi,
@@ -22,6 +23,8 @@ import { TaskWizard } from './components/TaskWizard'
 import { BrowserTab } from './components/BrowserTab'
 import { CommandMenu } from './components/CommandMenu'
 import { EditorTab } from './components/EditorTab'
+import { GitView } from './screens/GitView'
+import { MissionControlView } from './screens/MissionControlView'
 import { ReviewView } from './screens/ReviewView'
 import { WorkspaceView } from './screens/WorkspaceView'
 
@@ -109,7 +112,7 @@ export default function App(): React.JSX.Element {
     return window.gris.on(PUSH.ptyExit, ({ id }) => markTerminalExited(id))
   }, [])
 
-  // global shortcuts: ⌘T terminal · ⌘⇧B browser · ⌘K launcher
+  // global shortcuts: ⌘T terminal · ⌘⇧B browser · ⌘K launcher · ⌘⇧M mission control
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.metaKey || e.ctrlKey)) return
@@ -123,6 +126,9 @@ export default function App(): React.JSX.Element {
       } else if (e.key.toLowerCase() === 'b' && e.shiftKey) {
         e.preventDefault()
         if (workspace) openBrowserTab(workspace.id, 'https://www.google.com')
+      } else if (e.key.toLowerCase() === 'm' && e.shiftKey) {
+        e.preventDefault()
+        openMissionControl()
       } else if (e.key === 'k') {
         e.preventDefault()
         setShowMenu((v) => !v)
@@ -192,6 +198,18 @@ export default function App(): React.JSX.Element {
                   />
                 ) : null
               })()}
+            {activeTab.kind === 'git' && (
+              <GitView
+                workspace={workspace}
+                state={state}
+                initialTarget={activeTab.initialTarget}
+              />
+            )}
+            {activeTab.kind === 'mission' && (
+              <div className="h-full overflow-y-auto p-4">
+                <MissionControlView state={state} />
+              </div>
+            )}
             {/* ALL workspaces' persistent tabs stay mounted (terminals keep
                 running in the background); only the active workspace's
                 active tab is visible */}

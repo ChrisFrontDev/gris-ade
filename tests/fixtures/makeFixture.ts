@@ -42,6 +42,29 @@ export async function makeRepo(
   if (opts.remote) await git(dir, 'remote', 'add', 'origin', opts.remote)
 }
 
+export interface RemoteFixture {
+  /** parent temp dir (usable for extra clones) */
+  dir: string
+  /** working clone with `origin` pointing at the bare repo */
+  repo: string
+  /** local bare repository standing in for the remote */
+  bare: string
+  cleanup: () => Promise<void>
+}
+
+/** A repo with a REAL (local, bare) remote — push/pull/fetch tests run offline. */
+export async function makeRepoWithBareRemote(): Promise<RemoteFixture> {
+  const dir = await mkdtemp(join(tmpdir(), 'gris-remote-'))
+  const bare = join(dir, 'origin.git')
+  const repo = join(dir, 'repo')
+  await mkdir(bare, { recursive: true })
+  await git(bare, 'init', '--bare', '-b', 'main')
+  await makeRepo(repo)
+  await git(repo, 'remote', 'add', 'origin', bare)
+  await git(repo, 'push', '-u', 'origin', 'main')
+  return { dir, repo, bare, cleanup: () => rm(dir, { recursive: true, force: true }) }
+}
+
 export interface MonuLikeFixture {
   root: string
   serviceNames: string[]

@@ -1,16 +1,12 @@
-import { useEffect, useState } from 'react'
-import type { TaskRecord, WorkspaceRoot } from '@shared/types'
+import { useState } from 'react'
+import type { PendingRemoteOp, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
-import { openReviewTab, openTerminalTab } from '../uiStore'
+import { useAppState } from '../store'
+import { openGitTab, openReviewTab, openTerminalTab } from '../uiStore'
 import { CleanupDialog } from './CleanupDialog'
 
-interface BlockedOp {
-  ts: string
-  command: string
-  cwd: string
-}
-
-/** Pending remote-operation approvals for one task, read from the audit log. */
+/** Pending remote-operation approvals for one task. The main process
+ *  watches the audit log and pushes state.pendingRemoteOps — no polling here. */
 function RemoteRequests({
   workspace,
   task
@@ -18,31 +14,20 @@ function RemoteRequests({
   workspace: WorkspaceRoot
   task: TaskRecord
 }): React.JSX.Element | null {
-  const [ops, setOps] = useState<BlockedOp[]>([])
+  const state = useAppState()
   const [busy, setBusy] = useState<string | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    const poll = async (): Promise<void> => {
-      const { ops } = await window.gris.invoke('agent:blockedOps', { taskId: task.id })
-      if (!cancelled) setOps(ops)
-    }
-    void poll()
-    const interval = setInterval(() => void poll(), 5000)
-    return () => {
-      cancelled = true
-      clearInterval(interval)
-    }
-  }, [task.id])
+  const ops = (state?.pendingRemoteOps ?? []).filter((op) => op.taskId === task.id)
 
   if (ops.length === 0) return null
 
-  async function approve(op: BlockedOp): Promise<void> {
+  async function approve(op: PendingRemoteOp): Promise<void> {
     setBusy(op.ts + op.command)
     try {
-      await window.gris.invoke('agent:approveRemote', { workspaceId: workspace.id, taskId: task.id, op })
-      const { ops } = await window.gris.invoke('agent:blockedOps', { taskId: task.id })
-      setOps(ops)
+      await window.gris.invoke('agent:approveRemote', {
+        workspaceId: workspace.id,
+        taskId: task.id,
+        op: { ts: op.ts, command: op.command, cwd: op.cwd }
+      })
     } finally {
       setBusy(null)
     }
@@ -199,13 +184,27 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                     </button>
                   )}
                   {worktree.setupState === 'ready' && (
-                    <button
-                      className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
-                      title="Reveal worktree in Finder"
-                      onClick={() => void window.gris.invoke('fs:reveal', { path: worktree.path })}
-                    >
-                      open
-                    </button>
+                    <>
+                      <button
+                        className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
+                        title="Reveal worktree in Finder"
+                        onClick={() => void window.gris.invoke('fs:reveal', { path: worktree.path })}
+                      >
+                        open
+                      </button>
+                      <button
+                        className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
+                        title="Stage, commit and push this worktree in source control"
+                        onClick={() =>
+                          openGitTab(workspace.id, {
+                            repoId: worktree.repoId,
+                            worktreeId: worktree.id
+                          })
+                        }
+                      >
+                        commit
+                      </button>
+                    </>
                   )}
                   <span className="rounded bg-accent px-1 py-0.5 text-[10px] uppercase text-accent-foreground">
                     {worktree.origin}

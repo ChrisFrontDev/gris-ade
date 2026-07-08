@@ -32,6 +32,8 @@ export interface CreatePtyOptions {
   rows?: number
   /** merged over process.env — used for agent shim PATH and audit routing */
   env?: Record<string, string>
+  /** invoked when the process exits on its own — pty.ts stays agent-agnostic */
+  onExit?: (id: string, exitCode: number) => void
 }
 
 export function createPty(opts: CreatePtyOptions): { id: string } {
@@ -58,6 +60,7 @@ export function createPty(opts: CreatePtyOptions): { id: string } {
 
   pty.onExit(({ exitCode }) => {
     sessions.delete(id)
+    opts.onExit?.(id, exitCode)
     send(PUSH.ptyExit, { id, exitCode })
   })
 

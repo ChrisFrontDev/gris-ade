@@ -10,7 +10,16 @@ import { useSyncExternalStore } from 'react'
 
 export type Tab =
   | { id: 'overview'; kind: 'overview'; label: string }
+  | { id: 'mission'; kind: 'mission'; label: string }
   | { id: string; kind: 'review'; label: string; taskId: string; workspaceId: string }
+  | {
+      id: string
+      kind: 'git'
+      label: string
+      workspaceId: string
+      /** checkout to preselect; bridges update this on an already-open tab */
+      initialTarget?: { repoId: string; worktreeId?: string }
+    }
   | {
       id: string
       kind: 'terminal'
@@ -58,9 +67,11 @@ export function useUi(): UiState {
   )
 }
 
-/** tabs belonging to a workspace (the overview is shared across all) */
+/** tabs belonging to a workspace (overview + mission control are shared across all) */
 export function tabsForWorkspace(tabs: Tab[], workspaceId: string): Tab[] {
-  return tabs.filter((t) => t.kind === 'overview' || t.workspaceId === workspaceId)
+  return tabs.filter(
+    (t) => t.kind === 'overview' || t.kind === 'mission' || t.workspaceId === workspaceId
+  )
 }
 
 export function activateTab(id: string): void {
@@ -77,6 +88,46 @@ export function openReviewTab(workspaceId: string, taskId: string, label: string
     })
   } else {
     activateTab(id)
+  }
+}
+
+/** One git panel per workspace; re-opening re-scopes an already-open panel. */
+export function openGitTab(
+  workspaceId: string,
+  target?: { repoId: string; worktreeId?: string }
+): void {
+  const id = `git:${workspaceId}`
+  const existing = state.tabs.find((t) => t.id === id)
+  if (existing) {
+    set({
+      ...state,
+      tabs: state.tabs.map((t) =>
+        t.id === id && t.kind === 'git' ? { ...t, initialTarget: target ?? t.initialTarget } : t
+      ),
+      activeTabId: id
+    })
+  } else {
+    set({
+      ...state,
+      tabs: [
+        ...state.tabs,
+        { id, kind: 'git', label: 'source control', workspaceId, initialTarget: target }
+      ],
+      activeTabId: id
+    })
+  }
+}
+
+/** Cross-workspace singleton, like the overview — but closable. */
+export function openMissionControl(): void {
+  if (!state.tabs.some((t) => t.id === 'mission')) {
+    set({
+      ...state,
+      tabs: [...state.tabs, { id: 'mission', kind: 'mission', label: 'mission control' }],
+      activeTabId: 'mission'
+    })
+  } else {
+    activateTab('mission')
   }
 }
 
@@ -156,9 +207,10 @@ export function closeTab(id: string): void {
   }
   const tabs = state.tabs.filter((t) => t.id !== id)
   // fall back within the SAME workspace, else the overview
-  const sibling = [...tabs]
-    .reverse()
-    .find((t) => t.kind !== 'overview' && t.workspaceId === tab.workspaceId)
+  const workspaceId = 'workspaceId' in tab ? tab.workspaceId : undefined
+  const sibling = workspaceId
+    ? [...tabs].reverse().find((t) => 'workspaceId' in t && t.workspaceId === workspaceId)
+    : undefined
   set({
     ...state,
     tabs,

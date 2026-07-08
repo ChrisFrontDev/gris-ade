@@ -31,7 +31,10 @@ export async function loadPersistedState(): Promise<AppState> {
       gitStatus: {},
       testStatus: {},
       lastCommandRun: undefined,
-      violations: []
+      violations: [],
+      worktreeGitStatus: {},
+      agentSessions: [],
+      pendingRemoteOps: []
     }
   } catch {
     return structuredClone(INITIAL_APP_STATE)
@@ -56,7 +59,10 @@ export async function persistNow(state: AppState): Promise<void> {
     gitStatus: {},
     testStatus: {},
     lastCommandRun: undefined,
-    violations: []
+    violations: [],
+    worktreeGitStatus: {},
+    agentSessions: [],
+    pendingRemoteOps: []
   }
   const tmp = `${file}.tmp`
   await writeFile(tmp, JSON.stringify(snapshot, null, 2), 'utf8')

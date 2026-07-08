@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import type { TaskRecord, WorkspaceRoot } from '@shared/types'
 import { isGeneratedPath } from '@shared/generated'
 import { cn } from '@/lib/utils'
+import { openGitTab } from '../uiStore'
 
 const MonacoDiff = lazy(() => import('@/components/MonacoDiff'))
 
@@ -135,6 +136,18 @@ export function ReviewView({
                     {repo.files.reduce((n, f) => n + f.additions, 0)} −
                     {repo.files.reduce((n, f) => n + f.deletions, 0)}
                   </span>
+                  <button
+                    className="rounded px-1 py-0.5 font-normal normal-case text-muted-foreground hover:bg-accent hover:text-foreground"
+                    title="Open this worktree in source control (stage, commit, push)"
+                    onClick={() =>
+                      openGitTab(workspace.id, {
+                        repoId: repo.repoId,
+                        worktreeId: repo.worktreeId
+                      })
+                    }
+                  >
+                    ⎇
+                  </button>
                   {editingBase?.worktreeId === repo.worktreeId ? (
                     <input
                       autoFocus

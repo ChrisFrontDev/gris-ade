@@ -152,9 +152,26 @@ export async function refreshGitStatus(workspaceId: string): Promise<void> {
   const statuses = await Promise.allSettled(
     workspace.repos.map((repo) => getRepoStatus(repo.id, repo.path))
   )
+  // ready worktrees of active tasks get their own live status, keyed by worktree id
+  const readyWorktrees = workspace.tasks
+    .filter((t) => t.status === 'active')
+    .flatMap((t) => t.worktrees.filter((wt) => wt.setupState === 'ready'))
+  const worktreeStatuses = await Promise.allSettled(
+    readyWorktrees.map((wt) => getRepoStatus(wt.id, wt.path))
+  )
   update((draft) => {
     for (const result of statuses) {
       if (result.status === 'fulfilled') draft.gitStatus[result.value.repoId] = result.value
+    }
+    // drop stale entries for THIS workspace's worktrees only (the map is global)
+    const liveIds = new Set(readyWorktrees.map((wt) => wt.id))
+    const workspaceIds = new Set(workspace.tasks.flatMap((t) => t.worktrees.map((wt) => wt.id)))
+    for (const id of Object.keys(draft.worktreeGitStatus)) {
+      if (workspaceIds.has(id) && !liveIds.has(id)) delete draft.worktreeGitStatus[id]
+    }
+    // getRepoStatus was called with the worktree id, so repoId here IS the worktree id
+    for (const result of worktreeStatuses) {
+      if (result.status === 'fulfilled') draft.worktreeGitStatus[result.value.repoId] = result.value
     }
   })
 }
