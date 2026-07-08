@@ -11,6 +11,7 @@ import {
   openBrowserTab,
   openMissionControl,
   openTerminalTab,
+  setRightPanel,
   tabsForWorkspace,
   useUi,
   type Tab
@@ -23,7 +24,8 @@ import { TaskWizard } from './components/TaskWizard'
 import { BrowserTab } from './components/BrowserTab'
 import { CommandMenu } from './components/CommandMenu'
 import { EditorTab } from './components/EditorTab'
-import { GitView } from './screens/GitView'
+import { DiffTab } from './components/DiffTab'
+import { GitPanel } from './components/GitPanel'
 import { MissionControlView } from './screens/MissionControlView'
 import { ReviewView } from './screens/ReviewView'
 import { WorkspaceView } from './screens/WorkspaceView'
@@ -56,19 +58,21 @@ function TabStrip({
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           onClick={() => activateTab(tab.id)}
         >
-          {(tab.kind === 'terminal' || tab.kind === 'editor') && tab.repoName && (
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{ background: repoColor(tab.repoName) }}
-            />
-          )}
+          {(tab.kind === 'terminal' || tab.kind === 'editor' || tab.kind === 'diff') &&
+            tab.repoName && (
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ background: repoColor(tab.repoName) }}
+              />
+            )}
           {tab.kind === 'browser' && (
             <span className="shrink-0 font-mono text-[10px] text-muted-foreground">◍</span>
           )}
           <span
             className={cn(
               'truncate text-xs',
-              (tab.kind === 'terminal' || tab.kind === 'editor') && 'font-mono text-[11px]'
+              (tab.kind === 'terminal' || tab.kind === 'editor' || tab.kind === 'diff') &&
+                'font-mono text-[11px]'
             )}
           >
             {tab.label}
@@ -129,6 +133,9 @@ export default function App(): React.JSX.Element {
       } else if (e.key.toLowerCase() === 'm' && e.shiftKey) {
         e.preventDefault()
         openMissionControl()
+      } else if (e.key.toLowerCase() === 'g' && e.shiftKey) {
+        e.preventDefault()
+        setRightPanel('git')
       } else if (e.key === 'k') {
         e.preventDefault()
         setShowMenu((v) => !v)
@@ -198,12 +205,8 @@ export default function App(): React.JSX.Element {
                   />
                 ) : null
               })()}
-            {activeTab.kind === 'git' && (
-              <GitView
-                workspace={workspace}
-                state={state}
-                initialTarget={activeTab.initialTarget}
-              />
+            {activeTab.kind === 'diff' && (
+              <DiffTab workspaceId={activeTab.workspaceId} request={activeTab.request} />
             )}
             {activeTab.kind === 'mission' && (
               <div className="h-full overflow-y-auto p-4">
@@ -239,7 +242,11 @@ export default function App(): React.JSX.Element {
           </div>
         </div>
 
-        <FilePanel workspace={workspace} />
+        {ui.rightPanel === 'git' ? (
+          <GitPanel workspace={workspace} state={state} />
+        ) : (
+          <FilePanel workspace={workspace} />
+        )}
       </div>
 
       <StatusBar workspace={workspace} state={state} />

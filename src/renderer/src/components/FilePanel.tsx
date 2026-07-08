@@ -3,6 +3,7 @@ import type { WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { openFileTab } from '../uiStore'
+import { PanelSwitch } from './PanelSwitch'
 
 interface Entry {
   name: string
@@ -128,8 +129,11 @@ export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
       >
         <span className="truncate font-mono text-xs text-muted-foreground">{workspace.name}</span>
+        <div className="ml-auto">
+          <PanelSwitch />
+        </div>
         <button
-          className="ml-auto rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           title="Refresh"
           onClick={() => {

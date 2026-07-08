@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { PendingRemoteOp, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { useAppState } from '../store'
-import { openGitTab, openReviewTab, openTerminalTab } from '../uiStore'
+import { openGitPanel, openReviewTab, openTerminalTab } from '../uiStore'
 import { CleanupDialog } from './CleanupDialog'
 
 /** Pending remote-operation approvals for one task. The main process
@@ -196,7 +196,7 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                         className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
                         title="Stage, commit and push this worktree in source control"
                         onClick={() =>
-                          openGitTab(workspace.id, {
+                          openGitPanel(workspace.id, {
                             repoId: worktree.repoId,
                             worktreeId: worktree.id
                           })

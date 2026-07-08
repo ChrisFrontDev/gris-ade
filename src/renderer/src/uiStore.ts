@@ -8,17 +8,25 @@ import { useSyncExternalStore } from 'react'
  * Closing a terminal tab disposes its PTY.
  */
 
+/** What a diff tab shows: one file, from the working copy or one commit. */
+export interface GitDiffRequest {
+  repoId: string
+  worktreeId?: string
+  path: string
+  source: { kind: 'working'; staged: boolean } | { kind: 'commit'; sha: string }
+}
+
 export type Tab =
   | { id: 'overview'; kind: 'overview'; label: string }
   | { id: 'mission'; kind: 'mission'; label: string }
   | { id: string; kind: 'review'; label: string; taskId: string; workspaceId: string }
   | {
       id: string
-      kind: 'git'
+      kind: 'diff'
       label: string
       workspaceId: string
-      /** checkout to preselect; bridges update this on an already-open tab */
-      initialTarget?: { repoId: string; worktreeId?: string }
+      repoName?: string
+      request: GitDiffRequest
     }
   | {
       id: string
@@ -43,11 +51,17 @@ export type Tab =
 interface UiState {
   tabs: Tab[]
   activeTabId: string
+  /** which panel the right sidebar shows (Orca-style: files ⇄ source control) */
+  rightPanel: 'files' | 'git'
+  /** per-workspace selected checkout for the git panel */
+  gitTargets: Record<string, { repoId: string; worktreeId?: string }>
 }
 
 let state: UiState = {
   tabs: [{ id: 'overview', kind: 'overview', label: 'overview' }],
-  activeTabId: 'overview'
+  activeTabId: 'overview',
+  rightPanel: 'files',
+  gitTargets: {}
 }
 
 const listeners = new Set<() => void>()
@@ -91,30 +105,48 @@ export function openReviewTab(workspaceId: string, taskId: string, label: string
   }
 }
 
-/** One git panel per workspace; re-opening re-scopes an already-open panel. */
-export function openGitTab(
+export function setRightPanel(mode: 'files' | 'git'): void {
+  set({ ...state, rightPanel: mode })
+}
+
+/** Show the git panel in the right sidebar, optionally scoped to a checkout. */
+export function openGitPanel(
   workspaceId: string,
   target?: { repoId: string; worktreeId?: string }
 ): void {
-  const id = `git:${workspaceId}`
-  const existing = state.tabs.find((t) => t.id === id)
-  if (existing) {
+  set({
+    ...state,
+    rightPanel: 'git',
+    gitTargets: target ? { ...state.gitTargets, [workspaceId]: target } : state.gitTargets
+  })
+}
+
+/** Open a file diff (working copy or commit) as a center tab. */
+export function openDiffTab(
+  workspaceId: string,
+  request: GitDiffRequest,
+  repoName?: string
+): void {
+  const src =
+    request.source.kind === 'commit'
+      ? `c:${request.source.sha}`
+      : request.source.staged
+        ? 'staged'
+        : 'working'
+  const id = `diff:${workspaceId}:${request.repoId}:${request.worktreeId ?? ''}:${src}:${request.path}`
+  const name = request.path.split('/').pop() ?? request.path
+  const label =
+    request.source.kind === 'commit'
+      ? `${name} @ ${request.source.sha.slice(0, 7)}`
+      : `${name} · ${request.source.staged ? 'staged' : 'changes'}`
+  if (!state.tabs.some((t) => t.id === id)) {
     set({
       ...state,
-      tabs: state.tabs.map((t) =>
-        t.id === id && t.kind === 'git' ? { ...t, initialTarget: target ?? t.initialTarget } : t
-      ),
+      tabs: [...state.tabs, { id, kind: 'diff', label, workspaceId, repoName, request }],
       activeTabId: id
     })
   } else {
-    set({
-      ...state,
-      tabs: [
-        ...state.tabs,
-        { id, kind: 'git', label: 'source control', workspaceId, initialTarget: target }
-      ],
-      activeTabId: id
-    })
+    activateTab(id)
   }
 }
 

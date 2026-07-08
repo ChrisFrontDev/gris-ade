@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   AppState,
   DiffFileEntry,
@@ -11,14 +11,13 @@ import type {
 } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
-import { openTerminalTab } from '../uiStore'
-
-const MonacoDiff = lazy(() => import('@/components/MonacoDiff'))
+import { openDiffTab, openGitPanel, openTerminalTab, useUi } from '../uiStore'
+import { PanelSwitch } from './PanelSwitch'
 
 const LOG_PAGE = 30
 const POLL_MS = 4000
 
-type Section = 'changes' | 'branches' | 'history'
+type Section = 'changes' | 'branches' | 'commits'
 
 interface Checkout {
   repoId: string
@@ -28,17 +27,9 @@ interface Checkout {
   label: string
 }
 
-interface SelectedDiff {
-  key: string
-  path: string
-  before: string
-  after: string
-  binary: boolean
-}
-
 /** friendly guidance per classified sync error — the raw stderr stays in the tooltip */
 const SYNC_GUIDANCE: Record<Extract<SyncResult, { ok: false }>['code'], string> = {
-  NO_UPSTREAM: 'No upstream branch — use "Publish branch" to push and set one.',
+  NO_UPSTREAM: 'No upstream branch — use "Publish" to push and set one.',
   NEEDS_MERGE: 'Branches diverged — a fast-forward pull is not possible. Reconcile in a terminal.',
   REJECTED_NON_FF: 'Push rejected — the remote has commits you do not have. Pull first.',
   CONFLICTS: 'There are conflicts — resolve them in a terminal, then continue here.',
@@ -47,19 +38,19 @@ const SYNC_GUIDANCE: Record<Extract<SyncResult, { ok: false }>['code'], string> 
 }
 
 /**
- * The interactive source-control panel: one per workspace, always scoped to
- * exactly ONE selected checkout (a repo's primary checkout or a task
- * worktree) — operations are never aggregated across repos.
+ * Orca-style source-control sidebar: always scoped to ONE selected checkout
+ * (a repo's primary checkout or a task worktree — never aggregated across
+ * repos). File clicks open diffs as center tabs.
  */
-export function GitView({
+export function GitPanel({
   workspace,
-  state,
-  initialTarget
+  state
 }: {
   workspace: WorkspaceRoot
   state: AppState
-  initialTarget?: { repoId: string; worktreeId?: string }
 }): React.JSX.Element {
+  const ui = useUi()
+
   const checkouts = useMemo<Checkout[]>(() => {
     const list: Checkout[] = []
     for (const repo of workspace.repos) {
@@ -81,15 +72,11 @@ export function GitView({
     return list
   }, [workspace])
 
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
-  useEffect(() => {
-    if (initialTarget) {
-      setSelectedKey(`${initialTarget.repoId}:${initialTarget.worktreeId ?? ''}`)
-    }
-  }, [initialTarget])
-
+  const wanted = ui.gitTargets[workspace.id]
   const checkout =
-    checkouts.find((c) => `${c.repoId}:${c.worktreeId ?? ''}` === selectedKey) ?? checkouts[0]
+    checkouts.find(
+      (c) => c.repoId === wanted?.repoId && c.worktreeId === wanted?.worktreeId
+    ) ?? checkouts[0]
   const target: GitTarget | null = checkout
     ? { workspaceId: workspace.id, repoId: checkout.repoId, worktreeId: checkout.worktreeId }
     : null
@@ -104,12 +91,15 @@ export function GitView({
   const [commitDetail, setCommitDetail] = useState<{ sha: string; files: DiffFileEntry[] } | null>(
     null
   )
-  const [selected, setSelected] = useState<SelectedDiff | null>(null)
   const [message, setMessage] = useState('')
   const [amend, setAmend] = useState(false)
   const [newBranch, setNewBranch] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string; detail?: string } | null>(null)
+  const [notice, setNotice] = useState<{
+    kind: 'ok' | 'error'
+    text: string
+    detail?: string
+  } | null>(null)
 
   const refreshStatus = useCallback(async (): Promise<void> => {
     if (!target) return
@@ -147,7 +137,6 @@ export function GitView({
     setBranches(null)
     setCommits([])
     setCommitDetail(null)
-    setSelected(null)
     setNotice(null)
     setAmend(false)
     void refreshStatus()
@@ -168,7 +157,7 @@ export function GitView({
 
   useEffect(() => {
     if (section === 'branches' && branches === null) void refreshBranches()
-    if (section === 'history' && commits.length === 0 && !logExhausted) void loadLog(true)
+    if (section === 'commits' && commits.length === 0 && !logExhausted) void loadLog(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [section, targetKey])
 
@@ -183,14 +172,17 @@ export function GitView({
     } finally {
       setBusy(false)
       void refreshStatus()
-      if (section === 'branches' || branches !== null) void refreshBranches()
-      if (section === 'history') void loadLog(true)
+      if (branches !== null) void refreshBranches()
+      if (section === 'commits') void loadLog(true)
     }
   }
 
   function handleSyncResult(verb: string, result: SyncResult): void {
     if (result.ok) {
-      setNotice({ kind: 'ok', text: `${verb} ok${result.output ? ` — ${result.output.split('\n')[0]}` : ''}` })
+      setNotice({
+        kind: 'ok',
+        text: `${verb} ok${result.output ? ` — ${result.output.split('\n')[0]}` : ''}`
+      })
     } else {
       setNotice({ kind: 'error', text: SYNC_GUIDANCE[result.code], detail: result.message })
     }
@@ -206,16 +198,32 @@ export function GitView({
     openTerminalTab(workspace.id, { ...session, repoName: checkout.repoName })
   }
 
-  async function selectWorkingFile(path: string, staged: boolean): Promise<void> {
-    if (!target) return
-    const versions = await window.gris.invoke('git:fileDiff', { ...target, path, staged })
-    setSelected({ key: `${staged ? 's' : 'w'}:${path}`, path, ...versions })
+  function showFile(path: string, staged: boolean): void {
+    if (!checkout) return
+    openDiffTab(
+      workspace.id,
+      {
+        repoId: checkout.repoId,
+        worktreeId: checkout.worktreeId,
+        path,
+        source: { kind: 'working', staged }
+      },
+      checkout.repoName
+    )
   }
 
-  async function selectCommitFile(sha: string, path: string): Promise<void> {
-    if (!target) return
-    const versions = await window.gris.invoke('git:commitFile', { ...target, sha, path })
-    setSelected({ key: `c:${sha}:${path}`, path, ...versions })
+  function showCommitFile(sha: string, path: string): void {
+    if (!checkout) return
+    openDiffTab(
+      workspace.id,
+      {
+        repoId: checkout.repoId,
+        worktreeId: checkout.worktreeId,
+        path,
+        source: { kind: 'commit', sha }
+      },
+      checkout.repoName
+    )
   }
 
   async function selectCommit(sha: string): Promise<void> {
@@ -228,89 +236,111 @@ export function GitView({
     setCommitDetail({ sha, files: res.files })
   }
 
-  const dirtyDot = (repoId: string, worktreeId?: string): boolean =>
-    worktreeId ? !!state.worktreeGitStatus[worktreeId]?.dirty : !!state.gitStatus[repoId]?.dirty
-
   if (!checkout || !target) {
     return (
-      <p className="p-6 text-sm text-muted-foreground">
-        Register a repository in this workspace to use source control.
-      </p>
+      <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-panel/60">
+        <PanelHeader workspace={workspace} />
+        <p className="p-4 text-xs text-muted-foreground">
+          Register a repository in this workspace to use source control.
+        </p>
+      </aside>
     )
   }
 
   const canCommit = !!status && (status.staged.length > 0 || amend) && message.trim() !== ''
 
   return (
-    <div className="flex h-full flex-col">
-      {/* header: scope + sync controls */}
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">
-        <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: repoColor(checkout.repoName) }} />
-        <h2 className="text-sm font-semibold">{checkout.repoName}</h2>
-        {status && (
-          <span className="font-mono text-xs text-muted-foreground">
-            {status.detached ? `detached @ ${status.headSha.slice(0, 7)}` : status.branch}
+    <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-panel/60">
+      <PanelHeader workspace={workspace} />
+
+      {/* checkout selector */}
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2">
+        <span
+          className="h-2 w-2 shrink-0 rounded-full"
+          style={{ background: repoColor(checkout.repoName) }}
+        />
+        <select
+          className="min-w-0 flex-1 truncate rounded-md border border-input bg-background/60 px-1.5 py-1 font-mono text-[11px]"
+          value={targetKey}
+          onChange={(e) => {
+            const picked = checkouts.find(
+              (c) => `${c.repoId}:${c.worktreeId ?? ''}` === e.target.value
+            )
+            if (picked) {
+              openGitPanel(workspace.id, { repoId: picked.repoId, worktreeId: picked.worktreeId })
+            }
+          }}
+        >
+          {checkouts.map((c) => (
+            <option key={`${c.repoId}:${c.worktreeId ?? ''}`} value={`${c.repoId}:${c.worktreeId ?? ''}`}>
+              {c.worktreeId ? `${c.repoName} · ${c.label}` : c.repoName}
+            </option>
+          ))}
+        </select>
+        {(checkout.worktreeId
+          ? state.worktreeGitStatus[checkout.worktreeId]?.dirty
+          : state.gitStatus[checkout.repoId]?.dirty) && (
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" title="dirty" />
+        )}
+      </div>
+
+      {/* sync row: vs upstream · ↑↓ · fetch/pull/push */}
+      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border px-3 text-xs">
+        {status?.detached ? (
+          <span className="font-mono text-[11px] text-amber-500" title="commits here belong to no branch">
+            detached @ {status.headSha.slice(0, 7)}
+          </span>
+        ) : (
+          <span className="truncate font-mono text-[11px] text-muted-foreground" title={status?.upstream ?? undefined}>
+            {status?.hasUpstream ? `vs ${status.upstream}` : (status?.branch ?? '…')}
           </span>
         )}
-        {status?.conflicted.length ? (
-          <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
-            {status.conflicted.length} conflict(s)
+        {status?.hasUpstream && (
+          <span className="font-mono text-[11px] text-muted-foreground">
+            ↑{status.ahead} ↓{status.behind}
           </span>
-        ) : null}
-        <div className="ml-auto flex items-center gap-1.5">
+        )}
+        <div className="ml-auto flex items-center gap-1">
           {remote === null ? (
-            <span className="text-xs text-muted-foreground">no remote configured</span>
+            <span className="text-[10px] text-muted-foreground">no remote</span>
           ) : (
             <>
-              {status?.hasUpstream && (
-                <span
-                  className="font-mono text-[11px] text-muted-foreground"
-                  title={`upstream: ${status.upstream}`}
-                >
-                  ↑{status.ahead} ↓{status.behind}
-                </span>
-              )}
-              <button
-                className="rounded-md border border-border px-2.5 py-1 text-xs hover:bg-accent disabled:opacity-50"
+              <SyncButton
+                label="↓ fetch"
+                title="git fetch --prune"
                 disabled={busy}
                 onClick={() =>
                   void run(async () =>
                     handleSyncResult('Fetch', await window.gris.invoke('git:fetch', target))
                   )
                 }
-              >
-                Fetch
-              </button>
-              <button
-                className="rounded-md border border-border px-2.5 py-1 text-xs hover:bg-accent disabled:opacity-50"
-                disabled={busy || !status?.hasUpstream}
+              />
+              <SyncButton
+                label="⇣ pull"
                 title={status?.hasUpstream ? 'git pull --ff-only' : 'no upstream to pull from'}
+                disabled={busy || !status?.hasUpstream}
                 onClick={() =>
                   void run(async () =>
                     handleSyncResult('Pull', await window.gris.invoke('git:pull', target))
                   )
                 }
-              >
-                Pull
-              </button>
+              />
               {status?.hasUpstream ? (
-                <button
-                  className="rounded-md border border-border px-2.5 py-1 text-xs hover:bg-accent disabled:opacity-50"
-                  disabled={busy || status.detached}
+                <SyncButton
+                  label={`⇡ push${status.ahead > 0 ? ` ${status.ahead}` : ''}`}
                   title={status.detached ? 'cannot push a detached HEAD' : 'git push'}
+                  disabled={busy || status.detached}
                   onClick={() =>
                     void run(async () =>
                       handleSyncResult('Push', await window.gris.invoke('git:push', target))
                     )
                   }
-                >
-                  Push{status.ahead > 0 ? ` (${status.ahead})` : ''}
-                </button>
+                />
               ) : (
-                <button
-                  className="rounded-md border border-border px-2.5 py-1 text-xs hover:bg-accent disabled:opacity-50"
-                  disabled={busy || !!status?.detached}
+                <SyncButton
+                  label="⇡ publish"
                   title="push -u origin <branch>"
+                  disabled={busy || !!status?.detached}
                   onClick={() =>
                     void run(async () =>
                       handleSyncResult(
@@ -319,9 +349,7 @@ export function GitView({
                       )
                     )
                   }
-                >
-                  Publish branch
-                </button>
+                />
               )}
             </>
           )}
@@ -331,162 +359,139 @@ export function GitView({
       {notice && (
         <div
           className={cn(
-            'flex shrink-0 items-center gap-2 border-b border-border px-4 py-1.5 text-xs',
+            'flex shrink-0 items-start gap-1.5 border-b border-border px-3 py-1.5 text-[11px]',
             notice.kind === 'error' ? 'bg-destructive/10 text-destructive' : 'bg-accent/50'
           )}
         >
-          <span title={notice.detail}>{notice.text}</span>
-          {notice.kind === 'error' && (
-            <button className="underline hover:no-underline" onClick={() => void openTerminalHere()}>
-              open terminal here
-            </button>
-          )}
-          <button className="ml-auto px-1" onClick={() => setNotice(null)}>
+          <span className="min-w-0 flex-1" title={notice.detail}>
+            {notice.text}{' '}
+            {notice.kind === 'error' && (
+              <button className="underline hover:no-underline" onClick={() => void openTerminalHere()}>
+                open terminal
+              </button>
+            )}
+          </span>
+          <button className="shrink-0 px-1" onClick={() => setNotice(null)}>
             ×
           </button>
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
-        {/* checkout rail: repos → primary checkout + ready task worktrees */}
-        <aside className="w-52 shrink-0 overflow-y-auto border-r border-border p-2">
-          {workspace.repos.map((repo) => (
-            <div key={repo.id} className="mb-2">
-              {checkouts
-                .filter((c) => c.repoId === repo.id)
-                .map((c) => {
-                  const key = `${c.repoId}:${c.worktreeId ?? ''}`
-                  const isSelected = key === targetKey
-                  return (
-                    <button
-                      key={key}
-                      className={cn(
-                        'flex w-full items-center gap-1.5 truncate rounded px-2 py-1 text-left text-xs hover:bg-accent',
-                        c.worktreeId && 'pl-5 font-mono text-[11px]',
-                        isSelected && 'bg-accent'
-                      )}
-                      title={c.worktreeId ? `task worktree · ${c.label}` : 'primary checkout'}
-                      onClick={() => setSelectedKey(key)}
-                    >
-                      {!c.worktreeId && (
-                        <span
-                          className="h-1.5 w-1.5 shrink-0 rounded-full"
-                          style={{ background: repoColor(c.repoName) }}
-                        />
-                      )}
-                      <span className="truncate">{c.label}</span>
-                      {dirtyDot(c.repoId, c.worktreeId) && (
-                        <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" title="dirty" />
-                      )}
-                    </button>
-                  )
-                })}
-            </div>
-          ))}
-        </aside>
+      {/* section tabs */}
+      <div className="flex shrink-0 gap-1 border-b border-border px-2 py-1.5">
+        {(['changes', 'branches', 'commits'] as const).map((s) => (
+          <button
+            key={s}
+            className={cn(
+              'rounded px-2 py-0.5 text-[11px] capitalize',
+              section === s
+                ? 'bg-accent text-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+            onClick={() => setSection(s)}
+          >
+            {s}
+            {s === 'changes' && status?.dirty
+              ? ` ${status.staged.length + status.unstaged.length + status.untracked.length}`
+              : ''}
+          </button>
+        ))}
+      </div>
 
-        {/* section column */}
-        <aside className="flex w-80 shrink-0 flex-col border-r border-border">
-          <div className="flex shrink-0 gap-1 border-b border-border p-2">
-            {(['changes', 'branches', 'history'] as const).map((s) => (
-              <button
-                key={s}
-                className={cn(
-                  'rounded px-2 py-1 text-xs capitalize',
-                  section === s ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'
-                )}
-                onClick={() => setSection(s)}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {section === 'changes' && (
-              <ChangesSection
-                status={status}
-                message={message}
-                amend={amend}
-                busy={busy}
-                canCommit={canCommit}
-                selectedKey={selected?.key}
-                onMessage={setMessage}
-                onAmend={setAmend}
-                onStage={(paths) =>
-                  void run(() => window.gris.invoke('git:stage', { ...target, paths }))
-                }
-                onUnstage={(paths) =>
-                  void run(() => window.gris.invoke('git:unstage', { ...target, paths }))
-                }
-                onCommit={() =>
-                  void run(async () => {
-                    const { sha } = await window.gris.invoke('git:commit', {
-                      ...target,
-                      message,
-                      amend
-                    })
-                    setMessage('')
-                    setAmend(false)
-                    setNotice({ kind: 'ok', text: `Committed ${sha.slice(0, 7)}` })
-                  })
-                }
-                onSelect={(path, staged) => void selectWorkingFile(path, staged)}
-              />
-            )}
-            {section === 'branches' && (
-              <BranchesSection
-                branches={branches}
-                busy={busy}
-                newBranch={newBranch}
-                onNewBranch={setNewBranch}
-                onCreate={(name) =>
-                  void run(async () => {
-                    await window.gris.invoke('git:createBranch', {
-                      ...target,
-                      name,
-                      checkout: true
-                    })
-                    setNewBranch(null)
-                    setNotice({ kind: 'ok', text: `Created and switched to '${name}'` })
-                  })
-                }
-                onCheckout={(ref) =>
-                  void run(() => window.gris.invoke('git:checkout', { ...target, ref }))
-                }
-              />
-            )}
-            {section === 'history' && (
-              <HistorySection
-                commits={commits}
-                exhausted={logExhausted}
-                detail={commitDetail}
-                selectedKey={selected?.key}
-                onSelectCommit={(sha) => void selectCommit(sha)}
-                onSelectFile={(sha, path) => void selectCommitFile(sha, path)}
-                onLoadMore={() => void loadLog(false)}
-              />
-            )}
-          </div>
-        </aside>
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {section === 'changes' && (
+          <ChangesSection
+            status={status}
+            message={message}
+            amend={amend}
+            busy={busy}
+            canCommit={canCommit}
+            onMessage={setMessage}
+            onAmend={setAmend}
+            onStage={(paths) => void run(() => window.gris.invoke('git:stage', { ...target, paths }))}
+            onUnstage={(paths) =>
+              void run(() => window.gris.invoke('git:unstage', { ...target, paths }))
+            }
+            onCommit={() =>
+              void run(async () => {
+                const { sha } = await window.gris.invoke('git:commit', {
+                  ...target,
+                  message,
+                  amend
+                })
+                setMessage('')
+                setAmend(false)
+                setNotice({ kind: 'ok', text: `Committed ${sha.slice(0, 7)}` })
+              })
+            }
+            onSelect={showFile}
+          />
+        )}
+        {section === 'branches' && (
+          <BranchesSection
+            branches={branches}
+            busy={busy}
+            newBranch={newBranch}
+            onNewBranch={setNewBranch}
+            onCreate={(name) =>
+              void run(async () => {
+                await window.gris.invoke('git:createBranch', { ...target, name, checkout: true })
+                setNewBranch(null)
+                setNotice({ kind: 'ok', text: `Created and switched to '${name}'` })
+              })
+            }
+            onCheckout={(ref) => void run(() => window.gris.invoke('git:checkout', { ...target, ref }))}
+          />
+        )}
+        {section === 'commits' && (
+          <HistorySection
+            commits={commits}
+            exhausted={logExhausted}
+            detail={commitDetail}
+            onSelectCommit={(sha) => void selectCommit(sha)}
+            onSelectFile={showCommitFile}
+            onLoadMore={() => void loadLog(false)}
+          />
+        )}
+      </div>
+    </aside>
+  )
+}
 
-        {/* diff pane */}
-        <main className="min-w-0 flex-1">
-          {selected ? (
-            selected.binary ? (
-              <p className="p-6 text-sm text-muted-foreground">Binary file — no text diff.</p>
-            ) : (
-              <Suspense
-                fallback={<p className="p-6 text-sm text-muted-foreground">Loading diff editor…</p>}
-              >
-                <MonacoDiff path={selected.path} before={selected.before} after={selected.after} />
-              </Suspense>
-            )
-          ) : (
-            <p className="p-6 text-sm text-muted-foreground">Select a file to see its diff.</p>
-          )}
-        </main>
+function PanelHeader({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Element {
+  return (
+    <div
+      className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3"
+      style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+    >
+      <span className="truncate font-mono text-xs text-muted-foreground">{workspace.name}</span>
+      <div className="ml-auto">
+        <PanelSwitch />
       </div>
     </div>
+  )
+}
+
+function SyncButton({
+  label,
+  title,
+  disabled,
+  onClick
+}: {
+  label: string
+  title: string
+  disabled: boolean
+  onClick: () => void
+}): React.JSX.Element {
+  return (
+    <button
+      className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {label}
+    </button>
   )
 }
 
@@ -494,7 +499,6 @@ function FileRow({
   path,
   mark,
   markClass,
-  selected,
   action,
   actionTitle,
   onSelect,
@@ -503,7 +507,6 @@ function FileRow({
   path: string
   mark: string
   markClass: string
-  selected: boolean
   action: string
   actionTitle: string
   onSelect: () => void
@@ -512,10 +515,7 @@ function FileRow({
   return (
     <li className="group flex items-center">
       <button
-        className={cn(
-          'min-w-0 flex-1 truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-accent',
-          selected && 'bg-accent'
-        )}
+        className="min-w-0 flex-1 truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-accent"
         title={path}
         onClick={onSelect}
       >
@@ -539,7 +539,6 @@ function ChangesSection({
   amend,
   busy,
   canCommit,
-  selectedKey,
   onMessage,
   onAmend,
   onStage,
@@ -552,7 +551,6 @@ function ChangesSection({
   amend: boolean
   busy: boolean
   canCommit: boolean
-  selectedKey?: string
   onMessage: (v: string) => void
   onAmend: (v: boolean) => void
   onStage: (paths: string[]) => void
@@ -567,7 +565,7 @@ function ChangesSection({
       <textarea
         className="mb-1.5 w-full resize-none rounded-md border border-input bg-background/60 px-2 py-1.5 font-mono text-xs"
         rows={3}
-        placeholder={amend ? 'New message for amended commit' : 'Commit message'}
+        placeholder={amend ? 'New message for amended commit' : 'Message'}
         value={message}
         onChange={(e) => onMessage(e.target.value)}
       />
@@ -593,13 +591,21 @@ function ChangesSection({
           <input type="checkbox" checked={amend} onChange={(e) => onAmend(e.target.checked)} />
           amend
         </label>
-        {status.detached && (
-          <span className="text-[10px] text-amber-500" title="commits here belong to no branch">
-            detached HEAD
-          </span>
+        {(status.unstaged.length > 0 || status.untracked.length > 0) && (
+          <button
+            className="ml-auto rounded border border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            onClick={() => onStage([...status.unstaged, ...status.untracked])}
+          >
+            + Stage All
+          </button>
         )}
       </div>
 
+      {status.conflicted.length > 0 && (
+        <p className="mb-2 rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive">
+          {status.conflicted.length} conflicted file(s) — resolve before committing.
+        </p>
+      )}
       {clean && <p className="p-2 text-xs text-muted-foreground">Working tree clean.</p>}
 
       {status.staged.length > 0 && (
@@ -615,7 +621,6 @@ function ChangesSection({
               path={path}
               mark="S"
               markClass="text-emerald-500"
-              selected={selectedKey === `s:${path}`}
               action="−"
               actionTitle="unstage"
               onSelect={() => onSelect(path, true)}
@@ -638,7 +643,6 @@ function ChangesSection({
               path={path}
               mark={status.conflicted.includes(path) ? '!' : 'M'}
               markClass={status.conflicted.includes(path) ? 'text-destructive' : 'text-amber-500'}
-              selected={selectedKey === `w:${path}`}
               action="+"
               actionTitle="stage"
               onSelect={() => onSelect(path, false)}
@@ -650,7 +654,7 @@ function ChangesSection({
 
       {status.untracked.length > 0 && (
         <FileGroup
-          title="Untracked"
+          title="Untracked files"
           count={status.untracked.length}
           actionLabel="stage all"
           onGroupAction={() => onStage(status.untracked)}
@@ -661,7 +665,6 @@ function ChangesSection({
               path={path}
               mark="U"
               markClass="text-emerald-500"
-              selected={selectedKey === `w:${path}`}
               action="+"
               actionTitle="stage"
               onSelect={() => onSelect(path, false)}
@@ -691,7 +694,10 @@ function FileGroup({
     <div className="mb-3">
       <h3 className="mb-1 flex items-center gap-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         {title} <span className="font-normal">{count}</span>
-        <button className="ml-auto font-normal normal-case hover:text-foreground" onClick={onGroupAction}>
+        <button
+          className="ml-auto font-normal normal-case hover:text-foreground"
+          onClick={onGroupAction}
+        >
           {actionLabel}
         </button>
       </h3>
@@ -793,7 +799,6 @@ function HistorySection({
   commits,
   exhausted,
   detail,
-  selectedKey,
   onSelectCommit,
   onSelectFile,
   onLoadMore
@@ -801,7 +806,6 @@ function HistorySection({
   commits: GitCommitEntry[]
   exhausted: boolean
   detail: { sha: string; files: DiffFileEntry[] } | null
-  selectedKey?: string
   onSelectCommit: (sha: string) => void
   onSelectFile: (sha: string, path: string) => void
   onLoadMore: () => void
@@ -841,10 +845,7 @@ function HistorySection({
                 {detail.files.map((f) => (
                   <li key={f.path}>
                     <button
-                      className={cn(
-                        'w-full truncate rounded px-2 py-0.5 text-left font-mono text-[11px] hover:bg-accent',
-                        selectedKey === `c:${c.sha}:${f.path}` && 'bg-accent'
-                      )}
+                      className="w-full truncate rounded px-2 py-0.5 text-left font-mono text-[11px] hover:bg-accent"
                       title={f.path}
                       onClick={() => onSelectFile(c.sha, f.path)}
                     >

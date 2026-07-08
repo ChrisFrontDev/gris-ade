@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AgentSessionRecord, AppState, PendingRemoteOp, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
-import { activateTab, openGitTab, openReviewTab, useUi } from '../uiStore'
+import { activateTab, openGitPanel, openReviewTab, useUi } from '../uiStore'
 
 const GIT_REFRESH_MS = 10_000
 
@@ -364,7 +364,7 @@ function AttentionJump({ item, state }: { item: AttentionItem; state: AppState }
           <JumpButton
             label="source control"
             onClick={() =>
-              void jumpToWorkspace(ws.id).then(() => openGitTab(ws.id, { repoId: repo.id }))
+              void jumpToWorkspace(ws.id).then(() => openGitPanel(ws.id, { repoId: repo.id }))
             }
           />
         )
@@ -377,7 +377,7 @@ function AttentionJump({ item, state }: { item: AttentionItem; state: AppState }
               label="source control"
               onClick={() =>
                 void jumpToWorkspace(ws.id).then(() =>
-                  openGitTab(ws.id, { repoId: wt.repoId, worktreeId: wt.id })
+                  openGitPanel(ws.id, { repoId: wt.repoId, worktreeId: wt.id })
                 )
               }
             />
