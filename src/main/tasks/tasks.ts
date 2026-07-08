@@ -1,0 +1,326 @@
+import { randomUUID } from 'node:crypto'
+import { rmdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import type {
+  CleanupDecision,
+  CleanupPlanEntry,
+  RepoTaskPlan,
+  RepoTaskSpec,
+  TaskRecord,
+  WorkspaceRoot,
+  WorktreeRecord
+} from '@shared/types'
+import { isGeneratedPath } from '@shared/generated'
+import { writeAgentFiles } from '../agents/instructions'
+import { renderClaudeSettings } from '../agents/permissions'
+import { branchExists, deleteBranch, isDetachedHead } from '../git/branches'
+import { planCleanup, validateCleanupDecisions } from '../git/cleanup'
+import { getRepoStatus } from '../git/status'
+import {
+  addWorktreeExistingBranch,
+  addWorktreeNewBranch,
+  isWorktreeOf,
+  removeWorktree,
+  worktreePathExists
+} from '../git/worktrees'
+import { getState, update } from '../store'
+import { refreshGitStatus } from '../workspace/registry'
+import { computeEffectiveRoot, isWorktreesDirExcluded } from './effectiveRoot'
+
+/**
+ * LinkedWorktreeSet lifecycle: plan (read-only preflight) → create
+ * (Promise.allSettled, partial failure is a first-class state) → cleanup
+ * (policy-driven, per-repo confirmations).
+ */
+
+export async function planTask(
+  workspaceId: string,
+  slug: string,
+  repoIds: string[]
+): Promise<{ repos: RepoTaskPlan[]; worktreesDirExcluded: boolean }> {
+  const workspace = mustGetWorkspace(workspaceId)
+  const suggestedBranch = `task/${slug}`
+
+  const repos = await Promise.all(
+    repoIds.map(async (repoId): Promise<RepoTaskPlan> => {
+      const repo = mustGetRepo(workspace, repoId)
+      const worktreePath = taskWorktreePath(workspace, slug, repo.name)
+      const pathExists = worktreePathExists(worktreePath)
+      return {
+        repoId,
+        repoName: repo.name,
+        worktreePath,
+        suggestedBranch,
+        baseRef: repo.baseBranch,
+        branchExists: await branchExists(repo.path, suggestedBranch),
+        pathExists,
+        pathIsWorktreeOfRepo: pathExists ? await isWorktreeOf(repo.path, worktreePath) : false,
+        detachedHead: await isDetachedHead(repo.path)
+      }
+    })
+  )
+
+  return { repos, worktreesDirExcluded: await isWorktreesDirExcluded(workspace) }
+}
+
+export async function createTask(
+  workspaceId: string,
+  title: string,
+  slug: string,
+  specs: RepoTaskSpec[]
+): Promise<string> {
+  const workspace = mustGetWorkspace(workspaceId)
+  if (specs.length === 0) throw new Error('A task needs at least one in-scope repo')
+  if (!(await isWorktreesDirExcluded(workspace))) {
+    throw new Error(
+      `'${workspace.worktreesDir}/' is not excluded from the root repo's version control. ` +
+        'Exclude it first (gitignore or .git/info/exclude).'
+    )
+  }
+
+  const task: TaskRecord = {
+    id: randomUUID(),
+    slug,
+    title,
+    repoScopes: Object.fromEntries([
+      ...workspace.repos.map((r) => [r.id, 'out-of-scope'] as const),
+      ...specs.map((s) => [s.repoId, 'in-scope'] as const)
+    ]),
+    worktrees: specs.map(
+      (spec): WorktreeRecord => ({
+        id: randomUUID(),
+        repoId: spec.repoId,
+        path: taskWorktreePath(workspace, slug, mustGetRepo(workspace, spec.repoId).name),
+        branch: spec.branch,
+        origin: spec.action === 'attach' ? 'attached' : 'created',
+        setupState: 'pending'
+      })
+    ),
+    effectiveRootPath: workspace.path,
+    createdAt: new Date().toISOString(),
+    status: 'active'
+  }
+
+  update((draft) => {
+    draft.workspaces.find((w) => w.id === workspaceId)?.tasks.push(task)
+  })
+
+  await Promise.allSettled(
+    specs.map((spec) => {
+      const worktree = task.worktrees.find((wt) => wt.repoId === spec.repoId)!
+      return executeSpec(workspace, spec, worktree.id, task.id, workspaceId)
+    })
+  )
+
+  update((draft) => {
+    const ws = draft.workspaces.find((w) => w.id === workspaceId)
+    const t = ws?.tasks.find((x) => x.id === task.id)
+    if (ws && t) t.effectiveRootPath = computeEffectiveRoot(ws, t)
+  })
+  await generateAgentFiles(workspaceId, task.id)
+  await refreshGitStatus(workspaceId)
+  return task.id
+}
+
+/** Write CLAUDE.md / AGENTS.md / .claude/settings.json into every ready worktree. */
+async function generateAgentFiles(workspaceId: string, taskId: string): Promise<void> {
+  const workspace = mustGetWorkspace(workspaceId)
+  const task = mustGetTask(workspace, taskId)
+  await Promise.allSettled(
+    task.worktrees
+      .filter((wt) => wt.setupState === 'ready')
+      .map((wt) => writeAgentFiles(workspace, task, wt, renderClaudeSettings(workspace, wt)))
+  )
+}
+
+async function executeSpec(
+  workspace: WorkspaceRoot,
+  spec: RepoTaskSpec,
+  worktreeId: string,
+  taskId: string,
+  workspaceId: string
+): Promise<void> {
+  const repo = mustGetRepo(workspace, spec.repoId)
+  const worktree = mustGetWorktree(workspaceId, taskId, worktreeId)
+
+  const setState = (setupState: WorktreeRecord['setupState'], setupError?: string): void => {
+    update((draft) => {
+      const wt = draft.workspaces
+        .find((w) => w.id === workspaceId)
+        ?.tasks.find((t) => t.id === taskId)
+        ?.worktrees.find((x) => x.id === worktreeId)
+      if (wt) {
+        wt.setupState = setupState
+        wt.setupError = setupError
+      }
+    })
+  }
+
+  try {
+    if (spec.action === 'attach') {
+      // adopt an existing worktree: it must actually be a worktree of this
+      // repo, on the expected branch (the plan step surfaced both facts)
+      if (!(await isWorktreeOf(repo.path, worktree.path))) {
+        throw new Error(`${worktree.path} is not a worktree of ${repo.name}`)
+      }
+    } else if (spec.action === 'reuse-branch') {
+      await addWorktreeExistingBranch(repo.path, worktree.path, spec.branch)
+    } else {
+      if (worktreePathExists(worktree.path)) {
+        throw new Error(`Path already exists: ${worktree.path} — pick a different path or attach`)
+      }
+      if (await branchExists(repo.path, spec.branch)) {
+        throw new Error(
+          `Branch '${spec.branch}' already exists in ${repo.name} — reuse it or pick another name`
+        )
+      }
+      await addWorktreeNewBranch(repo.path, worktree.path, spec.branch, spec.baseRef)
+    }
+    setState('ready')
+  } catch (error) {
+    setState('failed', error instanceof Error ? error.message : String(error))
+  }
+}
+
+export async function retryWorktree(
+  workspaceId: string,
+  taskId: string,
+  worktreeId: string,
+  spec: RepoTaskSpec
+): Promise<void> {
+  const workspace = mustGetWorkspace(workspaceId)
+  await executeSpec(workspace, spec, worktreeId, taskId, workspaceId)
+  update((draft) => {
+    const ws = draft.workspaces.find((w) => w.id === workspaceId)
+    const t = ws?.tasks.find((x) => x.id === taskId)
+    if (ws && t) t.effectiveRootPath = computeEffectiveRoot(ws, t)
+  })
+  await generateAgentFiles(workspaceId, taskId)
+  await refreshGitStatus(workspaceId)
+}
+
+export async function cleanupPlan(
+  workspaceId: string,
+  taskId: string
+): Promise<{ entries: CleanupPlanEntry[] }> {
+  const workspace = mustGetWorkspace(workspaceId)
+  const task = mustGetTask(workspace, taskId)
+
+  const dirtyByWorktreeId: Record<string, boolean> = {}
+  await Promise.allSettled(
+    task.worktrees
+      .filter((wt) => wt.setupState === 'ready')
+      .map(async (wt) => {
+        const status = await getRepoStatus(wt.id, wt.path)
+        // gris-ade's generated files (CLAUDE.md/AGENTS.md/.claude) are
+        // tooling, not task work — they never count as dirty state
+        const realChanges = [...status.staged, ...status.unstaged, ...status.untracked].filter(
+          (p) => !isGeneratedPath(p)
+        )
+        dirtyByWorktreeId[wt.id] = realChanges.length > 0
+      })
+  )
+  return { entries: planCleanup(workspace, task, dirtyByWorktreeId) }
+}
+
+export async function cleanupTask(
+  workspaceId: string,
+  taskId: string,
+  decisions: Record<string, CleanupDecision>,
+  deleteBranches: boolean
+): Promise<void> {
+  const workspace = mustGetWorkspace(workspaceId)
+  const task = mustGetTask(workspace, taskId)
+  const { entries } = await cleanupPlan(workspaceId, taskId)
+  validateCleanupDecisions(entries, decisions)
+
+  const removedIds = new Set<string>()
+
+  for (const entry of entries) {
+    const decision = decisions[entry.worktreeId] ?? entry.defaultAction
+    const repo = mustGetRepo(workspace, entry.repoId)
+
+    if (decision === 'skip') continue
+
+    if (decision === 'detach') {
+      removedIds.add(entry.worktreeId)
+      continue
+    }
+
+    // delete — dirty created worktrees only get here via explicit
+    // confirmation. Always --force: the policy gate above is the safety
+    // check, and even "clean" worktrees hold untracked generated files
+    // that plain `git worktree remove` would refuse to discard.
+    try {
+      if (entry.setupState === 'ready' || worktreePathExists(entry.path)) {
+        await removeWorktree(repo.path, entry.path, { force: true })
+      }
+      if (deleteBranches && entry.origin === 'created') {
+        await deleteBranch(repo.path, entry.branch).catch(() => undefined)
+      }
+      removedIds.add(entry.worktreeId)
+    } catch (error) {
+      update((draft) => {
+        const wt = draft.workspaces
+          .find((w) => w.id === workspaceId)
+          ?.tasks.find((t) => t.id === taskId)
+          ?.worktrees.find((x) => x.id === entry.worktreeId)
+        if (wt) wt.setupError = `cleanup failed: ${error instanceof Error ? error.message : error}`
+      })
+    }
+  }
+
+  // failed-setup worktrees whose directory never materialized: drop records
+  for (const wt of task.worktrees) {
+    if (wt.setupState === 'failed' && !worktreePathExists(wt.path)) removedIds.add(wt.id)
+  }
+
+  update((draft) => {
+    const ws = draft.workspaces.find((w) => w.id === workspaceId)
+    const t = ws?.tasks.find((x) => x.id === taskId)
+    if (!ws || !t) return
+    t.worktrees = t.worktrees.filter((wt) => !removedIds.has(wt.id))
+    if (t.worktrees.length === 0) t.status = 'cleaned'
+    t.effectiveRootPath = computeEffectiveRoot(ws, t)
+  })
+
+  // tidy the task directory ONLY if it is genuinely empty — detached
+  // worktrees live inside it and must survive, so never rm recursively
+  const taskDir = join(workspace.path, workspace.worktreesDir, task.slug)
+  const remaining = mustGetTask(mustGetWorkspace(workspaceId), taskId)
+  if (remaining.worktrees.length === 0) {
+    await rmdir(taskDir).catch(() => undefined)
+  }
+  await refreshGitStatus(workspaceId)
+}
+
+export function taskWorktreePath(workspace: WorkspaceRoot, slug: string, repoName: string): string {
+  // always computed from the ORIGINAL workspace root, never a task worktree
+  return join(workspace.path, workspace.worktreesDir, slug, repoName)
+}
+
+function mustGetWorkspace(workspaceId: string): WorkspaceRoot {
+  const workspace = getState().workspaces.find((w) => w.id === workspaceId)
+  if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
+  return workspace
+}
+
+function mustGetRepo(workspace: WorkspaceRoot, repoId: string): WorkspaceRoot['repos'][number] {
+  const repo = workspace.repos.find((r) => r.id === repoId)
+  if (!repo) throw new Error(`Unknown repo: ${repoId}`)
+  return repo
+}
+
+function mustGetTask(workspace: WorkspaceRoot, taskId: string): TaskRecord {
+  const task = workspace.tasks.find((t) => t.id === taskId)
+  if (!task) throw new Error(`Unknown task: ${taskId}`)
+  return task
+}
+
+function mustGetWorktree(workspaceId: string, taskId: string, worktreeId: string): WorktreeRecord {
+  const worktree = mustGetTask(mustGetWorkspace(workspaceId), taskId).worktrees.find(
+    (wt) => wt.id === worktreeId
+  )
+  if (!worktree) throw new Error(`Unknown worktree: ${worktreeId}`)
+  return worktree
+}

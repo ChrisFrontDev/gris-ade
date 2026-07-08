@@ -1,0 +1,179 @@
+import type {
+  AppState,
+  CleanupDecision,
+  CleanupPlanEntry,
+  CommandProfile,
+  CommandResult,
+  CommandTarget,
+  ProfileCommandKind,
+  RepoRole,
+  RepoTaskPlan,
+  RepoTaskSpec
+} from './types'
+
+/**
+ * The typed IPC contract between renderer and main.
+ *
+ * Actions are request/response pairs the renderer invokes and main handles.
+ * Push channels flow main → renderer only (state snapshots, PTY output).
+ * The preload bridge only forwards channels declared here.
+ */
+
+export interface Actions {
+  'app:getState': { req: void; res: AppState }
+
+  /** Opens a native folder picker, then registers the workspace. null = user cancelled. */
+  'workspace:pickAndAdd': { req: void; res: { workspaceId: string } | null }
+  'workspace:add': { req: { path: string }; res: { workspaceId: string } }
+  'workspace:setActive': { req: { workspaceId: string }; res: void }
+  'workspace:refresh': { req: { workspaceId: string }; res: void }
+  'workspace:remove': { req: { workspaceId: string }; res: void }
+
+  'repo:register': {
+    req: { workspaceId: string; path: string; role?: RepoRole }
+    res: { repoId: string }
+  }
+  'repo:unregister': { req: { workspaceId: string; repoId: string }; res: void }
+  'repo:setRole': { req: { workspaceId: string; repoId: string; role: RepoRole }; res: void }
+  'repo:resolveDuplicate': {
+    req: { workspaceId: string; key: string; chosenPaths: string[] }
+    res: void
+  }
+
+  /** Read-only preflight: collisions, existing paths, detached HEADs, exclusion check. */
+  'task:plan': {
+    req: { workspaceId: string; slug: string; repoIds: string[] }
+    res: { repos: RepoTaskPlan[]; worktreesDirExcluded: boolean }
+  }
+  'task:create': {
+    req: { workspaceId: string; title: string; slug: string; specs: RepoTaskSpec[] }
+    res: { taskId: string }
+  }
+  'task:retryWorktree': {
+    req: { workspaceId: string; taskId: string; worktreeId: string; spec: RepoTaskSpec }
+    res: void
+  }
+  'task:cleanupPlan': {
+    req: { workspaceId: string; taskId: string }
+    res: { entries: CleanupPlanEntry[] }
+  }
+  'task:cleanup': {
+    req: {
+      workspaceId: string
+      taskId: string
+      decisions: Record<string, CleanupDecision>
+      deleteBranches: boolean
+    }
+    res: void
+  }
+  'task:excludeWorktreesDir': {
+    req: { workspaceId: string; mode: 'gitignore' | 'exclude' }
+    res: void
+  }
+
+  /** Scoped one-shot execution; command omitted = use each repo's profile command for `kind`. */
+  'command:run': {
+    req: {
+      workspaceId: string
+      target: CommandTarget
+      command?: string
+      kind: ProfileCommandKind | 'adhoc'
+      taskId?: string
+    }
+    res: { results: CommandResult[] }
+  }
+  'profile:update': {
+    req: { workspaceId: string; repoId: string; profile: CommandProfile }
+    res: void
+  }
+  /** Interactive terminal scoped to a repo (or the effective root when repoId is absent). */
+  'pty:openScoped': {
+    req: { workspaceId: string; repoId?: string; taskId?: string }
+    res: { id: string; cwd: string; label: string }
+  }
+  /** Launch an agent CLI inside a task worktree PTY (shimmed PATH, audited). */
+  'agent:spawn': {
+    req: { workspaceId: string; taskId: string; repoId: string; agent: 'claude' | 'codex' }
+    res: { id: string; cwd: string; label: string }
+  }
+
+  /** Changed files for every ready worktree of a task, grouped per repo. */
+  'diff:task': {
+    req: { workspaceId: string; taskId: string }
+    res: {
+      repos: Array<{
+        repoId: string
+        repoName: string
+        worktreeId: string
+        files: Array<{
+          path: string
+          status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
+          additions: number
+          deletions: number
+        }>
+      }>
+    }
+  }
+  /** Before/after contents of one file for the Monaco diff editor. */
+  'diff:file': {
+    req: { workspaceId: string; taskId: string; worktreeId: string; path: string }
+    res: { before: string; after: string; binary: boolean }
+  }
+
+  'pty:create': {
+    req: { cwd?: string; shell?: string; args?: string[]; cols?: number; rows?: number }
+    res: { id: string }
+  }
+  'pty:write': { req: { id: string; data: string }; res: void }
+  'pty:resize': { req: { id: string; cols: number; rows: number }; res: void }
+  'pty:dispose': { req: { id: string }; res: void }
+}
+
+export type ActionName = keyof Actions
+export type ActionReq<K extends ActionName> = Actions[K]['req']
+export type ActionRes<K extends ActionName> = Actions[K]['res']
+
+/** Channel prefixes the preload bridge accepts for invoke(). Grows with each phase. */
+export const ALLOWED_INVOKE_PREFIXES = [
+  'app:',
+  'workspace:',
+  'repo:',
+  'task:',
+  'worktree:',
+  'command:',
+  'pty:',
+  'agent:',
+  'diff:',
+  'profile:'
+] as const
+
+/** Push channels (main → renderer). */
+export const PUSH = {
+  state: 'push:state',
+  ptyData: 'push:pty:data',
+  ptyExit: 'push:pty:exit'
+} as const
+
+export type PushChannel = (typeof PUSH)[keyof typeof PUSH]
+
+export interface PtyDataEvent {
+  id: string
+  data: string
+}
+
+export interface PtyExitEvent {
+  id: string
+  exitCode: number
+}
+
+export interface PushPayloads {
+  [PUSH.state]: AppState
+  [PUSH.ptyData]: PtyDataEvent
+  [PUSH.ptyExit]: PtyExitEvent
+}
+
+/** Shape of the API the preload script exposes as window.gris. */
+export interface GrisBridge {
+  invoke<K extends ActionName>(channel: K, payload: ActionReq<K>): Promise<ActionRes<K>>
+  on<C extends PushChannel>(channel: C, listener: (payload: PushPayloads[C]) => void): () => void
+}

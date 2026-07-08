@@ -1,0 +1,172 @@
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import type { TaskRecord, WorkspaceRoot } from '@shared/types'
+import { isGeneratedPath } from '@shared/generated'
+import { cn } from '@/lib/utils'
+
+const MonacoDiff = lazy(() => import('@/components/MonacoDiff'))
+
+interface RepoDiff {
+  repoId: string
+  repoName: string
+  worktreeId: string
+  files: Array<{
+    path: string
+    status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
+    additions: number
+    deletions: number
+  }>
+}
+
+interface Selected {
+  worktreeId: string
+  path: string
+  before: string
+  after: string
+  binary: boolean
+}
+
+/**
+ * Per-repo grouped review (PRD requirement 7): a repo rail with per-file
+ * +/- stats and a side-by-side Monaco diff. Never a flattened cross-repo
+ * diff. Generated agent files are hidden behind a toggle.
+ */
+export function ReviewView({
+  workspace,
+  task,
+  onClose
+}: {
+  workspace: WorkspaceRoot
+  task: TaskRecord
+  onClose: () => void
+}): React.JSX.Element {
+  const [repos, setRepos] = useState<RepoDiff[] | null>(null)
+  const [showGenerated, setShowGenerated] = useState(false)
+  const [selected, setSelected] = useState<Selected | null>(null)
+
+  const refresh = useCallback(async (): Promise<void> => {
+    const result = await window.gris.invoke('diff:task', {
+      workspaceId: workspace.id,
+      taskId: task.id
+    })
+    setRepos(result.repos)
+  }, [workspace.id, task.id])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  async function select(worktreeId: string, path: string): Promise<void> {
+    const versions = await window.gris.invoke('diff:file', {
+      workspaceId: workspace.id,
+      taskId: task.id,
+      worktreeId,
+      path
+    })
+    setSelected({ worktreeId, path, ...versions })
+  }
+
+  const visibleRepos = repos?.map((repo) => ({
+    ...repo,
+    files: repo.files.filter((f) => showGenerated || !isGeneratedPath(f.path))
+  }))
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
+        <button
+          className="rounded-md border border-border px-3 py-1 text-xs hover:bg-accent"
+          onClick={onClose}
+        >
+          ← Back
+        </button>
+        <h2 className="text-sm font-semibold">Review — {task.title}</h2>
+        <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={showGenerated}
+            onChange={(e) => setShowGenerated(e.target.checked)}
+          />
+          show generated agent files
+        </label>
+        <button
+          className="rounded-md border border-border px-3 py-1 text-xs hover:bg-accent"
+          onClick={() => void refresh()}
+        >
+          Refresh
+        </button>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        <aside className="w-72 shrink-0 overflow-y-auto border-r border-border p-3">
+          {!visibleRepos ? (
+            <p className="text-xs text-muted-foreground">Collecting diffs…</p>
+          ) : visibleRepos.every((r) => r.files.length === 0) ? (
+            <p className="text-xs text-muted-foreground">No changes in this task yet.</p>
+          ) : (
+            visibleRepos.map((repo) => (
+              <div key={repo.repoId} className="mb-4">
+                <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
+                  {repo.repoName}
+                  <span className="font-normal normal-case text-muted-foreground">
+                    {repo.files.length} file(s) · +
+                    {repo.files.reduce((n, f) => n + f.additions, 0)} −
+                    {repo.files.reduce((n, f) => n + f.deletions, 0)}
+                  </span>
+                </h3>
+                <ul>
+                  {repo.files.map((file) => (
+                    <li key={file.path}>
+                      <button
+                        className={cn(
+                          'w-full truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-accent',
+                          selected?.worktreeId === repo.worktreeId &&
+                            selected?.path === file.path &&
+                            'bg-accent'
+                        )}
+                        title={file.path}
+                        onClick={() => void select(repo.worktreeId, file.path)}
+                      >
+                        <span
+                          className={cn(
+                            'mr-1.5 inline-block w-3 text-center',
+                            file.status === 'added' || file.status === 'untracked'
+                              ? 'text-emerald-500'
+                              : file.status === 'deleted'
+                                ? 'text-destructive'
+                                : 'text-amber-500'
+                          )}
+                        >
+                          {file.status === 'untracked' ? 'U' : file.status[0].toUpperCase()}
+                        </span>
+                        {file.path}
+                        <span className="ml-1 text-muted-foreground">
+                          +{file.additions} −{file.deletions}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </aside>
+
+        <main className="min-w-0 flex-1">
+          {selected ? (
+            selected.binary ? (
+              <p className="p-6 text-sm text-muted-foreground">Binary file — no text diff.</p>
+            ) : (
+              <Suspense
+                fallback={<p className="p-6 text-sm text-muted-foreground">Loading diff editor…</p>}
+              >
+                <MonacoDiff path={selected.path} before={selected.before} after={selected.after} />
+              </Suspense>
+            )
+          ) : (
+            <p className="p-6 text-sm text-muted-foreground">Select a file to see its diff.</p>
+          )}
+        </main>
+      </div>
+    </div>
+  )
+}

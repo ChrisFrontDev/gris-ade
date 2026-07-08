@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto'
+import os from 'node:os'
+import { BrowserWindow } from 'electron'
+import * as nodePty from 'node-pty'
+import { PUSH } from '@shared/ipc'
+
+/**
+ * PTY session manager. Sessions live in the main process so terminals
+ * survive renderer reloads; output is mirrored into a capped transcript
+ * buffer that later feeds the command audit scanning (Phase 5).
+ */
+
+const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024
+
+interface PtySession {
+  id: string
+  pty: nodePty.IPty
+  cwd: string
+  transcript: string[]
+  transcriptBytes: number
+}
+
+const sessions = new Map<string, PtySession>()
+
+export interface CreatePtyOptions {
+  cwd?: string
+  shell?: string
+  args?: string[]
+  cols?: number
+  rows?: number
+  /** merged over process.env — used for agent shim PATH and audit routing */
+  env?: Record<string, string>
+}
+
+export function createPty(opts: CreatePtyOptions): { id: string } {
+  const id = randomUUID()
+  const shell = opts.shell ?? process.env.SHELL ?? '/bin/zsh'
+  const cwd = opts.cwd ?? os.homedir()
+
+  const pty = nodePty.spawn(shell, opts.args ?? [], {
+    name: 'xterm-256color',
+    cols: opts.cols ?? 80,
+    rows: opts.rows ?? 24,
+    cwd,
+    env: { ...(process.env as Record<string, string>), ...opts.env }
+  })
+
+  const session: PtySession = { id, pty, cwd, transcript: [], transcriptBytes: 0 }
+  sessions.set(id, session)
+
+  pty.onData((data) => {
+    appendTranscript(session, data)
+    send(PUSH.ptyData, { id, data })
+  })
+
+  pty.onExit(({ exitCode }) => {
+    sessions.delete(id)
+    send(PUSH.ptyExit, { id, exitCode })
+  })
+
+  return { id }
+}
+
+export function writePty(id: string, data: string): void {
+  sessions.get(id)?.pty.write(data)
+}
+
+export function resizePty(id: string, cols: number, rows: number): void {
+  if (cols > 0 && rows > 0) sessions.get(id)?.pty.resize(cols, rows)
+}
+
+export function disposePty(id: string): void {
+  const session = sessions.get(id)
+  if (!session) return
+  sessions.delete(id)
+  session.pty.kill()
+}
+
+export function getTranscript(id: string): string {
+  return sessions.get(id)?.transcript.join('') ?? ''
+}
+
+export function disposeAllPtys(): void {
+  for (const id of [...sessions.keys()]) disposePty(id)
+}
+
+function appendTranscript(session: PtySession, data: string): void {
+  session.transcript.push(data)
+  session.transcriptBytes += data.length
+  while (session.transcriptBytes > MAX_TRANSCRIPT_BYTES && session.transcript.length > 1) {
+    const dropped = session.transcript.shift()!
+    session.transcriptBytes -= dropped.length
+  }
+}
+
+function send<T>(channel: string, payload: T): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload)
+  }
+}

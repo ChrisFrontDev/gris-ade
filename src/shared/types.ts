@@ -1,0 +1,211 @@
+/**
+ * Core data model for gris-ade, derived from the PRD's Core Concepts.
+ * These types cross the IPC boundary, so everything here must be
+ * structured-clone-safe (no classes, functions, or Dates — ISO strings only).
+ */
+
+export type RepoRole =
+  | 'root'
+  | 'frontend'
+  | 'backend'
+  | 'docs'
+  | 'infra'
+  | 'sdk'
+  | 'provider'
+  | 'shared'
+  | 'other'
+
+/** A git repository detected on disk but not (yet) registered. Protected boundary. */
+export interface DetectedRepo {
+  path: string
+  name: string
+  remoteUrl?: string
+  /** true when the parent repo's .gitignore hides this directory */
+  ignoredByParent: boolean
+}
+
+/** Same repo (by normalized remote URL, or name) found at multiple paths. */
+export interface DuplicateGroup {
+  key: string
+  candidates: DetectedRepo[]
+  resolution?: { chosenPaths: string[] }
+}
+
+/** Declared commands for a repo and the context they run in. */
+export interface CommandProfile {
+  cwdMode: 'repo-root' | 'worktree'
+  env: Record<string, string>
+  commands: {
+    setup?: string
+    build?: string
+    test?: string
+    lint?: string
+    dev?: string
+  }
+  /** PRD: worktrees are created with submodules uninitialized unless the profile opts in */
+  initSubmodules: boolean
+  /** true while the profile is a sniffed draft the user hasn't confirmed */
+  draft: boolean
+}
+
+/** An explicitly registered git repository inside a workspace. */
+export interface RepositoryRecord {
+  id: string
+  name: string
+  /** absolute path of the primary checkout */
+  path: string
+  /** path relative to the workspace root; '.' for the root repo */
+  relPath: string
+  remoteUrl?: string
+  role: RepoRole
+  /** default base ref for new task branches (seeded from .worktree-manager.json) */
+  baseBranch: string
+  commandProfile: CommandProfile
+  registeredAt: string
+}
+
+export type WorktreeOrigin = 'created' | 'attached'
+
+export interface WorktreeRecord {
+  id: string
+  repoId: string
+  /** absolute path: <workspaceRoot>/<worktreesDir>/<taskSlug>/<repoName> */
+  path: string
+  branch: string
+  origin: WorktreeOrigin
+  setupState: 'pending' | 'ready' | 'failed'
+  setupError?: string
+}
+
+export type RepoScope = 'in-scope' | 'out-of-scope'
+
+/** A task-level linked worktree set spanning one or more repos. */
+export interface TaskRecord {
+  id: string
+  slug: string
+  title: string
+  /** repoId → scope; repos absent from the map were not part of the task at all */
+  repoScopes: Record<string, RepoScope>
+  worktrees: WorktreeRecord[]
+  /** root repo's task worktree when the root repo is in scope, else the workspace root path */
+  effectiveRootPath: string
+  createdAt: string
+  status: 'active' | 'archived' | 'cleaned'
+}
+
+export interface WorkspaceRoot {
+  id: string
+  /** absolute path of the workspace folder */
+  path: string
+  name: string
+  /** relative to path; from .worktree-manager.json worktrees_dir, default 'worktrees' */
+  worktreesDir: string
+  /** RepositoryRecord id when the workspace root is itself a registered repo */
+  rootRepoId?: string
+  repos: RepositoryRecord[]
+  tasks: TaskRecord[]
+  detectedUnregistered: DetectedRepo[]
+  duplicateGroups: DuplicateGroup[]
+}
+
+/** Live git state for one repo. Never persisted — always re-derived from git. */
+export interface RepoGitStatus {
+  repoId: string
+  /** null while HEAD is detached */
+  branch: string | null
+  detached: boolean
+  headSha: string
+  dirty: boolean
+  staged: string[]
+  unstaged: string[]
+  untracked: string[]
+}
+
+/** Where a command is asked to run. */
+export type CommandTarget =
+  | { kind: 'workspace-root' }
+  | { kind: 'repo'; repoId: string }
+  | { kind: 'selected'; repoIds: string[] }
+  | { kind: 'all' }
+
+/** Result of one command execution against one target. */
+export interface CommandResult {
+  target: CommandTarget
+  repoId?: string
+  cwd: string
+  command: string
+  exitCode: number | null
+  stdout: string
+  stderr: string
+  durationMs: number
+}
+
+/** Read-only preflight result for one repo before task creation. */
+export interface RepoTaskPlan {
+  repoId: string
+  repoName: string
+  worktreePath: string
+  suggestedBranch: string
+  baseRef: string
+  branchExists: boolean
+  pathExists: boolean
+  pathIsWorktreeOfRepo: boolean
+  detachedHead: boolean
+}
+
+/** How to set up one repo's worktree, after the user resolved preflight issues. */
+export type RepoTaskAction = 'create' | 'reuse-branch' | 'attach'
+
+export interface RepoTaskSpec {
+  repoId: string
+  branch: string
+  baseRef: string
+  action: RepoTaskAction
+}
+
+export type CleanupDecision = 'delete' | 'detach' | 'skip'
+
+/** One row of a cleanup plan: what will happen to a worktree and why. */
+export interface CleanupPlanEntry {
+  worktreeId: string
+  repoId: string
+  repoName: string
+  path: string
+  branch: string
+  origin: WorktreeOrigin
+  dirty: boolean
+  setupState: WorktreeRecord['setupState']
+  defaultAction: CleanupDecision
+  requiresConfirmation: boolean
+}
+
+export type ProfileCommandKind = 'setup' | 'build' | 'test' | 'lint' | 'dev'
+
+export type TestOutcome = 'passed' | 'failed' | 'not-run'
+
+/** One grouped command invocation across one or more targets. */
+export interface CommandRun {
+  id: string
+  label: string
+  startedAt: string
+  finished: boolean
+  results: CommandResult[]
+}
+
+/** Full application state owned by the main process and pushed to the renderer. */
+export interface AppState {
+  workspaces: WorkspaceRoot[]
+  activeWorkspaceId?: string
+  /** repoId → live git status for the active workspace */
+  gitStatus: Record<string, RepoGitStatus>
+  /** repoId → outcome of the last profile test run. Transient, never persisted. */
+  testStatus: Record<string, TestOutcome>
+  /** most recent scoped command run, grouped by target. Transient. */
+  lastCommandRun?: CommandRun
+}
+
+export const INITIAL_APP_STATE: AppState = {
+  workspaces: [],
+  gitStatus: {},
+  testStatus: {}
+}

@@ -1,0 +1,16 @@
+appId: dev.christiansantos.gris-ade
+productName: Gris ADE
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+asarUnpack:
+  - '**/node_modules/node-pty/**'
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+    - zip
+npmRebuild: true
+publish: null
