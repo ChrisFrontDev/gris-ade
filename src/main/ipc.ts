@@ -1,4 +1,5 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { listDir } from './workspace/files'
 import type { ActionName, ActionReq, ActionRes } from '@shared/ipc'
 import { getState, update } from './store'
 import { createPty, disposePty, resizePty, writePty } from './terminal/pty'
@@ -119,6 +120,15 @@ export function registerIpcHandlers(): void {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
     return spawnAgent(workspace, taskId, repoId, agent)
+  })
+
+  handle('fs:list', async ({ workspaceId, path }) => {
+    const workspace = getState().workspaces.find((w) => w.id === workspaceId)
+    if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
+    return { entries: await listDir(workspace, path) }
+  })
+  handle('fs:reveal', ({ path }) => {
+    shell.showItemInFolder(path)
   })
 
   handle('diff:task', async ({ workspaceId, taskId }) => {

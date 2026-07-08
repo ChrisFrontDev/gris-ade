@@ -97,6 +97,23 @@ export interface Actions {
     res: { id: string; cwd: string; label: string }
   }
 
+  /** Lazy directory listing for the file panel (ignored + ownership flags). */
+  'fs:list': {
+    req: { workspaceId: string; path: string }
+    res: {
+      entries: Array<{
+        name: string
+        path: string
+        kind: 'dir' | 'file'
+        ignored: boolean
+        ownerRepoId?: string
+        isRepoRoot: boolean
+      }>
+    }
+  }
+  /** Reveal a path in Finder. */
+  'fs:reveal': { req: { path: string }; res: void }
+
   /** Changed files for every ready worktree of a task, grouped per repo. */
   'diff:task': {
     req: { workspaceId: string; taskId: string }
@@ -144,7 +161,8 @@ export const ALLOWED_INVOKE_PREFIXES = [
   'pty:',
   'agent:',
   'diff:',
-  'profile:'
+  'profile:',
+  'fs:'
 ] as const
 
 /** Push channels (main → renderer). */

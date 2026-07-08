@@ -1,51 +1,38 @@
 @import 'tailwindcss';
 @import '@xterm/xterm/css/xterm.css';
 
-@custom-variant dark (&:is(.dark *));
+/*
+ * Gris ADE — single committed dark theme (Orca-inspired IDE shell).
+ * Near-black with a cold blue cast, hairline borders, mono-first chrome.
+ * Repo identity is encoded as per-repo hues (see repoHue.ts).
+ */
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --radius: 0.5rem;
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --background: oklch(0.165 0.012 265);
+  --panel: oklch(0.205 0.013 265);
+  --foreground: oklch(0.93 0.006 260);
+  --card: oklch(0.205 0.013 265);
+  --card-foreground: oklch(0.93 0.006 260);
+  --primary: oklch(0.78 0.075 255);
+  --primary-foreground: oklch(0.17 0.012 265);
+  --secondary: oklch(0.24 0.014 265);
+  --secondary-foreground: oklch(0.93 0.006 260);
+  --muted: oklch(0.24 0.014 265);
+  --muted-foreground: oklch(0.6 0.016 260);
+  --accent: oklch(1 0 0 / 6%);
+  --accent-foreground: oklch(0.93 0.006 260);
+  --destructive: oklch(0.66 0.18 25);
+  --destructive-foreground: oklch(0.93 0.006 260);
+  --border: oklch(1 0 0 / 7%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.78 0.075 255);
+  --radius: 0.45rem;
+  --term-bg: oklch(0.145 0.01 265);
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-panel: var(--panel);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -62,11 +49,51 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-term: var(--term-bg);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
+  --font-mono:
+    ui-monospace, 'SF Mono', SFMono-Regular, Menlo, 'Cascadia Code', monospace;
 }
 
 body {
   @apply bg-background text-foreground antialiased;
+  font-size: 13px;
+  /* faint cold glow bleeding from the top edge — depth without decoration */
+  background-image: radial-gradient(
+    120% 60% at 50% -10%,
+    oklch(0.24 0.03 265 / 55%) 0%,
+    transparent 60%
+  );
+  background-attachment: fixed;
+}
+
+::selection {
+  background: oklch(0.78 0.075 255 / 30%);
+}
+
+/* hairline scrollbars that match the shell */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: oklch(1 0 0 / 10%);
+  border-radius: 5px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: oklch(1 0 0 / 18%);
+  background-clip: content-box;
+  border: 3px solid transparent;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* entries git ignores: dimmed + italic, Orca-style */
+.ignored-entry {
+  @apply italic text-muted-foreground/60;
 }

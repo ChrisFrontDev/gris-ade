@@ -4,7 +4,6 @@ import { CommandOutputGroups } from '@/components/CommandOutputGroups'
 import { DuplicateResolver } from '@/components/DuplicateResolver'
 import { RepoTable } from '@/components/RepoTable'
 import { TaskPanel } from '@/components/TaskPanel'
-import { TaskWizard } from '@/components/TaskWizard'
 
 function CommandBar({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Element {
   const [command, setCommand] = useState('')
@@ -33,9 +32,9 @@ function CommandBar({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Elem
   }
 
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-border p-2">
+    <div className="flex items-center gap-2 rounded-lg border border-border bg-panel/50 p-2">
       <select
-        className="rounded border border-input bg-transparent px-2 py-1 text-xs"
+        className="rounded border border-input bg-transparent px-2 py-1 font-mono text-xs"
         value={scope}
         onChange={(e) => setScope(e.target.value)}
       >
@@ -48,7 +47,7 @@ function CommandBar({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Elem
         ))}
       </select>
       <input
-        className="min-w-0 flex-1 rounded border border-input bg-transparent px-2 py-1 font-mono text-xs"
+        className="min-w-0 flex-1 rounded border border-input bg-background/60 px-2 py-1 font-mono text-xs placeholder:text-muted-foreground/60"
         placeholder="run a command… (e.g. docker compose ps)"
         value={command}
         onChange={(e) => setCommand(e.target.value)}
@@ -67,103 +66,31 @@ function CommandBar({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Elem
   )
 }
 
+/** The overview tab: repo table, active tasks, scoped command runner. */
 export function WorkspaceView({
   workspace,
-  state,
-  onReview
+  state
 }: {
   workspace: WorkspaceRoot
   state: AppState
-  onReview: (taskId: string) => void
 }): React.JSX.Element {
-  const [showWizard, setShowWizard] = useState(false)
-  // paths already covered by an unresolved duplicate group render in the
-  // resolver instead of the plain detected list
-  const duplicatePaths = new Set(
-    workspace.duplicateGroups.filter((g) => !g.resolution).flatMap((g) => g.candidates.map((c) => c.path))
-  )
-  const plainDetected = workspace.detectedUnregistered.filter((d) => !duplicatePaths.has(d.path))
-  const rootRegistered = workspace.rootRepoId !== undefined
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-base font-semibold">{workspace.name}</h2>
-          <p className="font-mono text-xs text-muted-foreground">{workspace.path}</p>
-        </div>
-        <div className="flex gap-2">
-          {workspace.repos.length > 0 && (
-            <button
-              className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
-              onClick={() => setShowWizard(true)}
-            >
-              New task…
-            </button>
-          )}
-          {!rootRegistered && (
-            <button
-              className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
-              onClick={() =>
-                void window.gris.invoke('repo:register', {
-                  workspaceId: workspace.id,
-                  path: workspace.path,
-                  role: 'root'
-                })
-              }
-            >
-              Register root repo
-            </button>
-          )}
-          <button
-            className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
-            onClick={() => void window.gris.invoke('workspace:refresh', { workspaceId: workspace.id })}
-          >
-            Refresh
-          </button>
-        </div>
+        <p className="truncate font-mono text-xs text-muted-foreground">{workspace.path}</p>
+        <button
+          className="shrink-0 rounded-md border border-border px-3 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          onClick={() => void window.gris.invoke('workspace:refresh', { workspaceId: workspace.id })}
+        >
+          Refresh
+        </button>
       </div>
 
       <DuplicateResolver workspace={workspace} />
       <RepoTable workspace={workspace} state={state} />
-      <TaskPanel workspace={workspace} onReview={onReview} />
+      <TaskPanel workspace={workspace} />
       {workspace.repos.length > 0 && <CommandBar workspace={workspace} />}
       <CommandOutputGroups workspace={workspace} state={state} />
-      {showWizard && <TaskWizard workspace={workspace} onClose={() => setShowWizard(false)} />}
-
-      {plainDetected.length > 0 && (
-        <div className="rounded-lg border border-border p-4">
-          <h3 className="mb-1 text-sm font-semibold">Detected repos (unregistered)</h3>
-          <p className="mb-3 text-xs text-muted-foreground">
-            Protected boundaries — gris-ade and its agents will not edit inside these until you
-            register them.
-          </p>
-          <ul className="space-y-1">
-            {plainDetected.map((repo) => (
-              <li key={repo.path} className="flex items-center justify-between gap-3">
-                <span className="truncate font-mono text-xs" title={repo.path}>
-                  {repo.name}
-                  <span className="ml-2 text-muted-foreground">
-                    {repo.path}
-                    {repo.ignoredByParent && ' (gitignored)'}
-                  </span>
-                </span>
-                <button
-                  className="shrink-0 rounded bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground hover:opacity-90"
-                  onClick={() =>
-                    void window.gris.invoke('repo:register', {
-                      workspaceId: workspace.id,
-                      path: repo.path
-                    })
-                  }
-                >
-                  register
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   )
 }

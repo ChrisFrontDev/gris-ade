@@ -1,17 +1,11 @@
 import { useState } from 'react'
 import type { TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
-import { addTerminalSession } from '../terminalSessions'
+import { openReviewTab, openTerminalTab } from '../uiStore'
 import { CleanupDialog } from './CleanupDialog'
 
 /** Active tasks with per-repo worktree state, retry for failures, cleanup. */
-export function TaskPanel({
-  workspace,
-  onReview
-}: {
-  workspace: WorkspaceRoot
-  onReview: (taskId: string) => void
-}): React.JSX.Element | null {
+export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Element | null {
   const [cleanupTask, setCleanupTask] = useState<TaskRecord | null>(null)
   const active = workspace.tasks.filter((t) => t.status === 'active')
   if (active.length === 0) return null
@@ -31,7 +25,7 @@ export function TaskPanel({
             <div className="flex gap-2">
               <button
                 className="rounded-md border border-border px-3 py-1 text-xs hover:bg-accent"
-                onClick={() => onReview(task.id)}
+                onClick={() => openReviewTab(task.id, `review · ${task.slug}`)}
               >
                 Review
               </button>
@@ -75,7 +69,7 @@ export function TaskPanel({
                               repoId: worktree.repoId,
                               agent
                             })
-                            .then(addTerminalSession)
+                            .then((session) => openTerminalTab({ ...session, repoName: repo?.name }))
                         }
                       >
                         ▶ {agent}

@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { WorkspaceRoot } from '@shared/types'
+import { cn } from '@/lib/utils'
+import { repoColor } from '@/lib/repoHue'
+
+interface Entry {
+  name: string
+  path: string
+  kind: 'dir' | 'file'
+  ignored: boolean
+  ownerRepoId?: string
+  isRepoRoot: boolean
+}
+
+/**
+ * Orca-style file panel: lazy tree of the workspace with gitignored
+ * entries dimmed+italic (⊘) and repo roots carrying their identity hue.
+ * The dimming isn't decoration — it is the product's core claim
+ * (git can't see these; gris-ade can) made visible.
+ */
+export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Element {
+  const [children, setChildren] = useState<Record<string, Entry[]>>({})
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [filter, setFilter] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(
+    async (path: string): Promise<void> => {
+      try {
+        const { entries } = await window.gris.invoke('fs:list', { workspaceId: workspace.id, path })
+        setChildren((prev) => ({ ...prev, [path]: entries }))
+        setError(null)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    },
+    [workspace.id]
+  )
+
+  useEffect(() => {
+    setChildren({})
+    setExpanded(new Set())
+    void load(workspace.path)
+  }, [workspace.path, load])
+
+  function toggle(entry: Entry): void {
+    if (entry.kind !== 'dir') return
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(entry.path)) {
+        next.delete(entry.path)
+      } else {
+        next.add(entry.path)
+        if (!children[entry.path]) void load(entry.path)
+      }
+      return next
+    })
+  }
+
+  function repoNameFor(repoId?: string): string | undefined {
+    return workspace.repos.find((r) => r.id === repoId)?.name
+  }
+
+  function renderLevel(path: string, depth: number): React.JSX.Element[] {
+    const entries = children[path] ?? []
+    const visible = filter
+      ? entries.filter((e) => e.name.toLowerCase().includes(filter.toLowerCase()) || e.kind === 'dir')
+      : entries
+    return visible.map((entry) => {
+      const isOpen = expanded.has(entry.path)
+      const ownerName = entry.isRepoRoot ? repoNameFor(entry.ownerRepoId) : undefined
+      return (
+        <div key={entry.path}>
+          <button
+            className="group flex w-full items-center gap-1.5 rounded px-1 py-[3px] text-left hover:bg-accent"
+            style={{ paddingLeft: `${depth * 14 + 6}px` }}
+            onClick={() => toggle(entry)}
+            onDoubleClick={() => void window.gris.invoke('fs:reveal', { path: entry.path })}
+            title={`${entry.path}${entry.ignored ? '\n(gitignored)' : ''}\ndouble-click: reveal in Finder`}
+          >
+            {entry.kind === 'dir' ? (
+              <span
+                className={cn(
+                  'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform',
+                  isOpen && 'rotate-90'
+                )}
+              >
+                ›
+              </span>
+            ) : (
+              <span className="w-3 shrink-0" />
+            )}
+            {entry.isRepoRoot && ownerName ? (
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ background: repoColor(ownerName) }}
+              />
+            ) : entry.isRepoRoot ? (
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full border border-muted-foreground/50" />
+            ) : null}
+            <span
+              className={cn(
+                'truncate font-mono text-xs',
+                entry.ignored && 'ignored-entry',
+                entry.kind === 'dir' && !entry.ignored && 'text-foreground/90'
+              )}
+            >
+              {entry.name}
+            </span>
+            {entry.ignored && (
+              <span className="ml-auto shrink-0 pr-1 text-[10px] text-muted-foreground/50">⊘</span>
+            )}
+          </button>
+          {isOpen && renderLevel(entry.path, depth + 1)}
+        </div>
+      )
+    })
+  }
+
+  return (
+    <aside className="flex w-72 shrink-0 flex-col border-l border-border bg-panel/60">
+      <div
+        className="flex h-11 shrink-0 items-center border-b border-border px-3"
+        style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+      >
+        <span className="truncate font-mono text-xs text-muted-foreground">{workspace.name}</span>
+        <button
+          className="ml-auto rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          title="Refresh"
+          onClick={() => {
+            setChildren({})
+            setExpanded(new Set())
+            void load(workspace.path)
+          }}
+        >
+          ↻
+        </button>
+      </div>
+      <div className="shrink-0 p-2">
+        <input
+          className="w-full rounded-md border border-input bg-background/60 px-2 py-1 font-mono text-xs placeholder:text-muted-foreground/60"
+          placeholder="Find files"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
+        {error ? (
+          <p className="px-2 py-2 text-xs text-destructive">{error}</p>
+        ) : !children[workspace.path] ? (
+          <p className="px-2 py-2 text-xs text-muted-foreground">loading…</p>
+        ) : (
+          renderLevel(workspace.path, 0)
+        )}
+      </div>
+    </aside>
+  )
+}

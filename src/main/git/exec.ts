@@ -36,10 +36,10 @@ export function onGitCall(listener: GitCallListener): void {
 export async function runGit(
   dir: string,
   args: string[],
-  opts: { allowFail?: boolean } = {}
+  opts: { allowFail?: boolean; stdin?: string } = {}
 ): Promise<GitResult> {
   const result = await new Promise<GitResult>((resolve) => {
-    execFile(
+    const child = execFile(
       'git',
       ['-C', dir, ...args],
       { maxBuffer: 64 * 1024 * 1024, env: process.env },
@@ -53,6 +53,10 @@ export async function runGit(
         resolve({ stdout, stderr, code })
       }
     )
+    if (opts.stdin !== undefined && child.stdin) {
+      child.stdin.write(opts.stdin)
+      child.stdin.end()
+    }
   })
   for (const listener of callListeners) listener(dir, args, result)
   if (result.code !== 0 && !opts.allowFail) throw new GitError(dir, args, result)

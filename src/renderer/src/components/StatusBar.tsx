@@ -1,0 +1,38 @@
+import type { AppState, WorkspaceRoot } from '@shared/types'
+import { useUi } from '../uiStore'
+
+/** Dense bottom status bar: workspace · task · tests · terminals. */
+export function StatusBar({
+  workspace,
+  state
+}: {
+  workspace: WorkspaceRoot
+  state: AppState
+}): React.JSX.Element {
+  const ui = useUi()
+  const activeTask = [...workspace.tasks].reverse().find((t) => t.status === 'active')
+  const outcomes = Object.values(state.testStatus)
+  const passed = outcomes.filter((o) => o === 'passed').length
+  const failed = outcomes.filter((o) => o === 'failed').length
+  const terminals = ui.tabs.filter((t) => t.kind === 'terminal').length
+  const dirtyRepos = workspace.repos.filter((r) => state.gitStatus[r.id]?.dirty).length
+
+  return (
+    <footer className="flex h-6 shrink-0 items-center gap-4 border-t border-border bg-panel/80 px-3 font-mono text-[11px] text-muted-foreground">
+      <span className="truncate" title={workspace.path}>
+        {workspace.name}
+      </span>
+      <span>{workspace.repos.length} repos</span>
+      {dirtyRepos > 0 && <span className="text-amber-400">{dirtyRepos} dirty</span>}
+      {activeTask && (
+        <span className="truncate text-foreground/80" title={activeTask.title}>
+          task/{activeTask.slug}
+        </span>
+      )}
+      <span className="ml-auto" />
+      {failed > 0 && <span className="text-destructive">{failed} failed</span>}
+      {passed > 0 && <span className="text-emerald-400">{passed} passed</span>}
+      <span>⌨ {terminals}</span>
+    </footer>
+  )
+}

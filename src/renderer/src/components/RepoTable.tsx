@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AppState, RepoRole, RepositoryRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
+import { repoColor } from '@/lib/repoHue'
 import { CommandProfileEditor } from './CommandProfileEditor'
 
 const ROLES: RepoRole[] = [
@@ -64,12 +65,18 @@ export function RepoTable({
             return (
               <tr key={repo.id} className="border-b border-border/50 last:border-0">
                 <td className="px-3 py-2 font-medium">
-                  {repo.name}
-                  {isRoot && (
-                    <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[10px] uppercase text-accent-foreground">
-                      root
-                    </span>
-                  )}
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ background: repoColor(repo.name) }}
+                    />
+                    {repo.name}
+                    {isRoot && (
+                      <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] uppercase text-accent-foreground">
+                        root
+                      </span>
+                    )}
+                  </span>
                 </td>
                 <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{repo.relPath}</td>
                 <td

@@ -14,7 +14,11 @@ export function Term({ ptyId, onExit }: { ptyId: string; onExit?: (code: number)
     const term = new Terminal({
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       fontSize: 13,
-      theme: { background: '#0a0a0a' }
+      theme: {
+        background: '#121318', // --term-bg
+        cursor: '#a9b6e8',
+        selectionBackground: '#3a4160'
+      }
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
@@ -46,5 +50,5 @@ export function Term({ ptyId, onExit }: { ptyId: string; onExit?: (code: number)
     }
   }, [ptyId, onExit])
 
-  return <div ref={containerRef} className="h-full min-h-0 overflow-hidden bg-[#0a0a0a] p-1" />
+  return <div ref={containerRef} className="h-full min-h-0 overflow-hidden bg-term p-1" />
 }
