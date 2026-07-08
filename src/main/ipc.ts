@@ -167,7 +167,9 @@ export function registerIpcHandlers(): void {
           repoId: wt.repoId,
           repoName: repo?.name ?? wt.repoId,
           worktreeId: wt.id,
-          files: await listChangedFiles(wt.path, repo?.baseBranch ?? 'main')
+          // the worktree's own base ref wins; repo default covers records
+          // persisted before baseRef existed
+          files: await listChangedFiles(wt.path, wt.baseRef ?? repo?.baseBranch ?? 'main')
         }
       })
     )
@@ -181,7 +183,7 @@ export function registerIpcHandlers(): void {
     const worktree = task?.worktrees.find((wt) => wt.id === worktreeId)
     if (!workspace || !task || !worktree) throw new Error('Unknown diff target')
     const repo = workspace.repos.find((r) => r.id === worktree.repoId)
-    return fileVersions(worktree.path, repo?.baseBranch ?? 'main', path)
+    return fileVersions(worktree.path, worktree.baseRef ?? repo?.baseBranch ?? 'main', path)
   })
 
   handle('pty:create', (req) => createPty(req))

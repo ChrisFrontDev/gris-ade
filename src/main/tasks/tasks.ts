@@ -93,6 +93,7 @@ export async function createTask(
         repoId: spec.repoId,
         path: taskWorktreePath(workspace, slug, mustGetRepo(workspace, spec.repoId).name),
         branch: spec.branch,
+        baseRef: spec.baseRef,
         origin: spec.action === 'attach' ? 'attached' : 'created',
         setupState: 'pending'
       })
@@ -194,6 +195,17 @@ export async function retryWorktree(
   spec: RepoTaskSpec
 ): Promise<void> {
   const workspace = mustGetWorkspace(workspaceId)
+  // a retry may change the branch or base — keep the record truthful
+  update((draft) => {
+    const wt = draft.workspaces
+      .find((w) => w.id === workspaceId)
+      ?.tasks.find((t) => t.id === taskId)
+      ?.worktrees.find((x) => x.id === worktreeId)
+    if (wt) {
+      wt.branch = spec.branch
+      wt.baseRef = spec.baseRef
+    }
+  })
   await executeSpec(workspace, spec, worktreeId, taskId, workspaceId)
   update((draft) => {
     const ws = draft.workspaces.find((w) => w.id === workspaceId)

@@ -170,6 +170,35 @@ describe('task lifecycle', () => {
     expect(existsSync(attachPath)).toBe(true)
   })
 
+  it('persists the base ref per worktree so reviews diff against the actual fork point', async () => {
+    const apiRepo = join(fixture.root, 'svc-api')
+    // a develop branch that is ahead of main
+    await git(apiRepo, 'branch', 'develop', 'main')
+    await git(apiRepo, 'worktree', 'add', join(fixture.root, 'tmp-dev'), 'develop')
+    await writeFile(join(fixture.root, 'tmp-dev', 'develop-only.ts'), 'export {}\n')
+    await git(join(fixture.root, 'tmp-dev'), 'add', '-A')
+    await git(join(fixture.root, 'tmp-dev'), 'commit', '-m', 'develop-only change')
+    await git(apiRepo, 'worktree', 'remove', join(fixture.root, 'tmp-dev'))
+
+    const taskId = await createTask(workspaceId, 'FromDev', 'from-dev', [
+      { repoId: apiRepoId, branch: 'task/from-dev', baseRef: 'develop', action: 'create' }
+    ])
+    const worktree = workspace().tasks.find((t) => t.id === taskId)!.worktrees[0]
+    expect(worktree.baseRef).toBe('develop')
+
+    // diffing against the persisted base yields no changes for a fresh
+    // branch (generated agent files are untracked and UI-filtered);
+    // the repo-default base (main) would falsely show develop's work
+    const { listChangedFiles } = await import('../../src/main/git/diff')
+    const { isGeneratedPath } = await import('../../src/shared/generated')
+    const vsBase = (await listChangedFiles(worktree.path, worktree.baseRef!)).filter(
+      (f) => !isGeneratedPath(f.path)
+    )
+    expect(vsBase).toHaveLength(0)
+    const vsMain = await listChangedFiles(worktree.path, 'main')
+    expect(vsMain.map((f) => f.path)).toContain('develop-only.ts')
+  })
+
   it('renames a created worktree branch, refuses collisions and attached worktrees', async () => {
     const taskId = await createTask(workspaceId, 'Rename', 'rename-me', [
       { repoId: apiRepoId, branch: 'task/rename-me', baseRef: 'main', action: 'create' }

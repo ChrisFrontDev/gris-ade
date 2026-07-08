@@ -72,6 +72,10 @@ export interface WorktreeRecord {
   /** absolute path: <workspaceRoot>/<worktreesDir>/<taskSlug>/<repoName> */
   path: string
   branch: string
+  /** the ref this worktree's branch was created from — review diffs compare
+   *  against merge-base(baseRef, HEAD). Optional for records persisted
+   *  before it existed; consumers fall back to the repo's baseBranch. */
+  baseRef?: string
   origin: WorktreeOrigin
   setupState: 'pending' | 'ready' | 'failed'
   setupError?: string
