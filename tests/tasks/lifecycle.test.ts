@@ -10,6 +10,7 @@ import {
   cleanupTask,
   createTask,
   planTask,
+  renameWorktreeBranch,
   retryWorktree,
   taskWorktreePath
 } from '../../src/main/tasks/tasks'
@@ -167,6 +168,36 @@ describe('task lifecycle', () => {
     expect(workspace().tasks.find((t) => t.id === taskId)!.worktrees).toHaveLength(0)
     // the external worktree directory survives a detach
     expect(existsSync(attachPath)).toBe(true)
+  })
+
+  it('renames a created worktree branch, refuses collisions and attached worktrees', async () => {
+    const taskId = await createTask(workspaceId, 'Rename', 'rename-me', [
+      { repoId: apiRepoId, branch: 'task/rename-me', baseRef: 'main', action: 'create' }
+    ])
+    const task = workspace().tasks.find((t) => t.id === taskId)!
+    const worktree = task.worktrees[0]
+
+    await renameWorktreeBranch(workspaceId, taskId, worktree.id, 'task/renamed')
+    const renamed = workspace().tasks.find((t) => t.id === taskId)!.worktrees[0]
+    expect(renamed.branch).toBe('task/renamed')
+    expect((await git(renamed.path, 'branch', '--show-current')).trim()).toBe('task/renamed')
+
+    // collision with an existing branch is refused
+    await expect(
+      renameWorktreeBranch(workspaceId, taskId, worktree.id, 'main')
+    ).rejects.toThrow(/already exists/)
+
+    // attached worktrees are not ours to rename
+    const webRepo = join(fixture.root, 'svc-web')
+    const attachPath = taskWorktreePath(workspace(), 'rename-ext', 'svc-web')
+    await git(webRepo, 'worktree', 'add', '-b', 'task/rename-ext', attachPath, 'main')
+    const extTaskId = await createTask(workspaceId, 'RenameExt', 'rename-ext', [
+      { repoId: webRepoId, branch: 'task/rename-ext', baseRef: 'main', action: 'attach' }
+    ])
+    const extWorktree = workspace().tasks.find((t) => t.id === extTaskId)!.worktrees[0]
+    await expect(
+      renameWorktreeBranch(workspaceId, extTaskId, extWorktree.id, 'task/nope')
+    ).rejects.toThrow(/limited to worktrees gris-ade created/)
   })
 
   it('refuses task creation when worktrees_dir is not excluded', async () => {

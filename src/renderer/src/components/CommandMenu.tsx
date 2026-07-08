@@ -182,6 +182,14 @@ export function CommandMenu({
                   >
                     <span className="font-mono text-amber-500/90">✳</span>
                     {agent === 'claude' ? 'Claude' : 'Codex'}
+                    {agent === 'codex' && (
+                      <span
+                        className="rounded bg-amber-500/15 px-1 text-[9px] uppercase text-amber-400"
+                        title="codex enforcement is advisory: cwd + AGENTS.md + audited shim only"
+                      >
+                        advisory
+                      </span>
+                    )}
                     <span className="truncate font-mono text-[11px] text-muted-foreground">
                       {repo?.name} · {worktree.branch}
                     </span>

@@ -30,7 +30,8 @@ export async function loadPersistedState(): Promise<AppState> {
       // live/transient state never survives a restart
       gitStatus: {},
       testStatus: {},
-      lastCommandRun: undefined
+      lastCommandRun: undefined,
+      violations: []
     }
   } catch {
     return structuredClone(INITIAL_APP_STATE)
@@ -50,7 +51,13 @@ export function schedulePersist(state: AppState): void {
 export async function persistNow(state: AppState): Promise<void> {
   const file = stateFile()
   await mkdir(dirname(file), { recursive: true })
-  const snapshot: AppState = { ...state, gitStatus: {}, testStatus: {}, lastCommandRun: undefined }
+  const snapshot: AppState = {
+    ...state,
+    gitStatus: {},
+    testStatus: {},
+    lastCommandRun: undefined,
+    violations: []
+  }
   const tmp = `${file}.tmp`
   await writeFile(tmp, JSON.stringify(snapshot, null, 2), 'utf8')
   await rename(tmp, file)

@@ -1,14 +1,110 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { openReviewTab, openTerminalTab } from '../uiStore'
 import { CleanupDialog } from './CleanupDialog'
 
+interface BlockedOp {
+  ts: string
+  command: string
+  cwd: string
+}
+
+/** Pending remote-operation approvals for one task, read from the audit log. */
+function RemoteRequests({
+  workspace,
+  task
+}: {
+  workspace: WorkspaceRoot
+  task: TaskRecord
+}): React.JSX.Element | null {
+  const [ops, setOps] = useState<BlockedOp[]>([])
+  const [busy, setBusy] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const poll = async (): Promise<void> => {
+      const { ops } = await window.gris.invoke('agent:blockedOps', { taskId: task.id })
+      if (!cancelled) setOps(ops)
+    }
+    void poll()
+    const interval = setInterval(() => void poll(), 5000)
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+  }, [task.id])
+
+  if (ops.length === 0) return null
+
+  async function approve(op: BlockedOp): Promise<void> {
+    setBusy(op.ts + op.command)
+    try {
+      await window.gris.invoke('agent:approveRemote', { workspaceId: workspace.id, taskId: task.id, op })
+      const { ops } = await window.gris.invoke('agent:blockedOps', { taskId: task.id })
+      setOps(ops)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2">
+      <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-amber-400">
+        Remote requests — an agent asked to run these
+      </p>
+      <ul className="space-y-1">
+        {ops.map((op) => {
+          const worktree = task.worktrees.find((wt) => wt.path === op.cwd)
+          const repo = workspace.repos.find((r) => r.id === worktree?.repoId)
+          return (
+            <li key={op.ts + op.command} className="flex items-center gap-2 text-xs">
+              <span className="font-mono text-foreground/90">{op.command}</span>
+              <span className="truncate font-mono text-[10px] text-muted-foreground" title={op.cwd}>
+                {repo?.name ?? op.cwd}
+              </span>
+              <button
+                className="ml-auto shrink-0 rounded bg-amber-500/90 px-2 py-0.5 text-[11px] font-medium text-black hover:bg-amber-400 disabled:opacity-40"
+                disabled={busy !== null}
+                onClick={() => void approve(op)}
+              >
+                {busy === op.ts + op.command ? 'running…' : 'approve & run once'}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="mt-1 text-[10px] text-muted-foreground">
+        Approved commands run once through the audited shim; output appears in the command panel
+        below.
+      </p>
+    </div>
+  )
+}
+
 /** Active tasks with per-repo worktree state, retry for failures, cleanup. */
 export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Element | null {
   const [cleanupTask, setCleanupTask] = useState<TaskRecord | null>(null)
+  const [renaming, setRenaming] = useState<{ worktreeId: string; value: string } | null>(null)
+  const [renameError, setRenameError] = useState<string | null>(null)
   const active = workspace.tasks.filter((t) => t.status === 'active')
   if (active.length === 0) return null
+
+  async function commitRename(taskId: string): Promise<void> {
+    if (!renaming) return
+    try {
+      await window.gris.invoke('worktree:renameBranch', {
+        workspaceId: workspace.id,
+        taskId,
+        worktreeId: renaming.worktreeId,
+        branch: renaming.value.trim()
+      })
+      setRenaming(null)
+      setRenameError(null)
+    } catch (e) {
+      setRenameError(e instanceof Error ? e.message : String(e))
+    }
+  }
 
   return (
     <div className="space-y-3">
@@ -37,11 +133,17 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
               </button>
             </div>
           </div>
-          <ul className="space-y-1">
+          {renameError && (
+            <p className="mb-1 rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive">
+              {renameError}
+            </p>
+          )}
+          <RemoteRequests workspace={workspace} task={task} />
+          <ul className="mt-1 space-y-1">
             {task.worktrees.map((worktree) => {
               const repo = workspace.repos.find((r) => r.id === worktree.repoId)
               return (
-                <li key={worktree.id} className="flex items-center gap-2 text-xs">
+                <li key={worktree.id} className="group/wt flex items-center gap-2 text-xs">
                   <span
                     className={cn(
                       'inline-block h-2 w-2 rounded-full',
@@ -51,7 +153,45 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                     )}
                   />
                   <span className="font-medium">{repo?.name ?? worktree.repoId}</span>
-                  <span className="font-mono text-muted-foreground">{worktree.branch}</span>
+                  {renaming?.worktreeId === worktree.id ? (
+                    <input
+                      autoFocus
+                      className="rounded border border-input bg-background/60 px-1 py-0.5 font-mono text-[11px]"
+                      value={renaming.value}
+                      onChange={(e) => setRenaming({ worktreeId: worktree.id, value: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void commitRename(task.id)
+                        if (e.key === 'Escape') {
+                          setRenaming(null)
+                          setRenameError(null)
+                        }
+                      }}
+                      onBlur={() => {
+                        setRenaming(null)
+                        setRenameError(null)
+                      }}
+                    />
+                  ) : (
+                    <span className="font-mono text-muted-foreground">{worktree.branch}</span>
+                  )}
+                  {worktree.origin === 'created' && worktree.setupState === 'ready' && !renaming && (
+                    <button
+                      className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
+                      title="Rename task branch"
+                      onClick={() => setRenaming({ worktreeId: worktree.id, value: worktree.branch })}
+                    >
+                      rename
+                    </button>
+                  )}
+                  {worktree.setupState === 'ready' && (
+                    <button
+                      className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
+                      title="Reveal worktree in Finder"
+                      onClick={() => void window.gris.invoke('fs:reveal', { path: worktree.path })}
+                    >
+                      open
+                    </button>
+                  )}
                   <span className="rounded bg-accent px-1 py-0.5 text-[10px] uppercase text-accent-foreground">
                     {worktree.origin}
                   </span>
@@ -60,7 +200,11 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                       <button
                         key={agent}
                         className="shrink-0 rounded border border-border px-1.5 py-0.5 hover:bg-accent"
-                        title={`Start ${agent} in this worktree (audited, remote git blocked)`}
+                        title={
+                          agent === 'claude'
+                            ? 'Start claude in this worktree (settings-enforced boundaries, audited, remote git blocked)'
+                            : 'Start codex in this worktree — enforcement is ADVISORY: codex has no settings.json equivalent; it relies on cwd scoping, AGENTS.md and the audited git shim'
+                        }
                         onClick={() =>
                           void window.gris
                             .invoke('agent:spawn', {
@@ -73,6 +217,7 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                         }
                       >
                         ▶ {agent}
+                        {agent === 'codex' && <span className="ml-1 text-amber-400/90">adv</span>}
                       </button>
                     ))}
                   {worktree.setupState === 'failed' && (

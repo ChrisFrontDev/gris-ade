@@ -14,6 +14,7 @@ import { isGeneratedPath } from '@shared/generated'
 import { writeAgentFiles } from '../agents/instructions'
 import { renderClaudeSettings } from '../agents/permissions'
 import { branchExists, deleteBranch, isDetachedHead } from '../git/branches'
+import { runGit } from '../git/exec'
 import { planCleanup, validateCleanupDecisions } from '../git/cleanup'
 import { getRepoStatus } from '../git/status'
 import {
@@ -196,6 +197,41 @@ export async function retryWorktree(
     if (ws && t) t.effectiveRootPath = computeEffectiveRoot(ws, t)
   })
   await generateAgentFiles(workspaceId, taskId)
+  await refreshGitStatus(workspaceId)
+}
+
+/**
+ * Rename a task branch (PRD required action). Restricted to worktrees
+ * gris-ade created — attached worktrees belong to an external tool whose
+ * branch names we do not own.
+ */
+export async function renameWorktreeBranch(
+  workspaceId: string,
+  taskId: string,
+  worktreeId: string,
+  newBranch: string
+): Promise<void> {
+  const workspace = mustGetWorkspace(workspaceId)
+  const task = mustGetTask(workspace, taskId)
+  const worktree = task.worktrees.find((wt) => wt.id === worktreeId)
+  if (!worktree) throw new Error(`Unknown worktree: ${worktreeId}`)
+  if (worktree.origin !== 'created') {
+    throw new Error('Branch rename is limited to worktrees gris-ade created')
+  }
+  if (worktree.setupState !== 'ready') throw new Error('Worktree is not ready')
+  const repo = mustGetRepo(workspace, worktree.repoId)
+  if (await branchExists(repo.path, newBranch)) {
+    throw new Error(`Branch '${newBranch}' already exists in ${repo.name}`)
+  }
+
+  await runGit(worktree.path, ['branch', '-m', worktree.branch, newBranch])
+  update((draft) => {
+    const wt = draft.workspaces
+      .find((w) => w.id === workspaceId)
+      ?.tasks.find((t) => t.id === taskId)
+      ?.worktrees.find((x) => x.id === worktreeId)
+    if (wt) wt.branch = newBranch
+  })
   await refreshGitStatus(workspaceId)
 }
 

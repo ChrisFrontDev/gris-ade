@@ -139,7 +139,7 @@ export async function runScoped(
   return results
 }
 
-function runShell(
+export function runShell(
   command: string,
   cwd: string,
   env: Record<string, string>

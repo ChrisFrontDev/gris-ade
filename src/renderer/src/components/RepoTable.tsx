@@ -163,6 +163,13 @@ export function RepoTable({
                   <div className="flex justify-end gap-2">
                     <button
                       className="text-xs text-muted-foreground hover:text-foreground"
+                      title="Reveal repo folder in Finder"
+                      onClick={() => void window.gris.invoke('fs:reveal', { path: repo.path })}
+                    >
+                      open
+                    </button>
+                    <button
+                      className="text-xs text-muted-foreground hover:text-foreground"
                       onClick={() => setProfileRepo(repo)}
                     >
                       profile{repo.commandProfile.draft ? '*' : ''}

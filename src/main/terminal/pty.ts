@@ -3,6 +3,8 @@ import os from 'node:os'
 import { BrowserWindow } from 'electron'
 import * as nodePty from 'node-pty'
 import { PUSH } from '@shared/ipc'
+import { appendAudit } from '../commands/audit'
+import { update } from '../store'
 
 /**
  * PTY session manager. Sessions live in the main process so terminals
@@ -50,6 +52,7 @@ export function createPty(opts: CreatePtyOptions): { id: string } {
 
   pty.onData((data) => {
     appendTranscript(session, data)
+    scanForShimBypass(session, data)
     send(PUSH.ptyData, { id, data })
   })
 
@@ -82,6 +85,32 @@ export function getTranscript(id: string): string {
 
 export function disposeAllPtys(): void {
   for (const id of [...sessions.keys()]) disposePty(id)
+}
+
+/**
+ * The PATH shim can be bypassed by calling git via an absolute path — the
+ * shim's documented limit. Transcript scanning catches that case: any
+ * absolute-path remote git op (or gh pr create) seen in PTY output raises
+ * a violation flag and lands in the audit log. Heuristic by nature (ANSI
+ * noise, chunk boundaries) — it flags, it does not block.
+ */
+const BYPASS_RE = /(\/[\w./-]*\/(?:git|gh))\s+(push|pull|merge|rebase|pr\s+create)\b/g
+
+function scanForShimBypass(session: PtySession, data: string): void {
+  for (const match of data.matchAll(BYPASS_RE)) {
+    const command = `${match[1]} ${match[2]}`
+    void appendAudit({
+      ts: new Date().toISOString(),
+      source: 'pty',
+      cwd: session.cwd,
+      command,
+      exitCode: undefined
+    })
+    update((draft) => {
+      draft.violations.push({ ts: new Date().toISOString(), ptyId: session.id, command })
+      if (draft.violations.length > 100) draft.violations.shift()
+    })
+  }
 }
 
 function appendTranscript(session: PtySession, data: string): void {

@@ -70,6 +70,11 @@ export interface Actions {
     req: { workspaceId: string; mode: 'gitignore' | 'exclude' }
     res: void
   }
+  /** Rename a task branch (created worktrees only). */
+  'worktree:renameBranch': {
+    req: { workspaceId: string; taskId: string; worktreeId: string; branch: string }
+    res: void
+  }
 
   /** Scoped one-shot execution; command omitted = use each repo's profile command for `kind`. */
   'command:run': {
@@ -95,6 +100,16 @@ export interface Actions {
   'agent:spawn': {
     req: { workspaceId: string; taskId: string; repoId: string; agent: 'claude' | 'codex' }
     res: { id: string; cwd: string; label: string }
+  }
+  /** Remote git operations the shim blocked for this task (pending approval). */
+  'agent:blockedOps': {
+    req: { taskId: string }
+    res: { ops: Array<{ ts: string; command: string; cwd: string }> }
+  }
+  /** Approve one blocked operation: re-run it once through the audited shim. */
+  'agent:approveRemote': {
+    req: { workspaceId: string; taskId: string; op: { ts: string; command: string; cwd: string } }
+    res: { exitCode: number | null }
   }
 
   /** Lazy directory listing for the file panel (ignored + ownership flags). */

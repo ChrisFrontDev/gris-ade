@@ -30,6 +30,17 @@ export function StatusBar({
         </span>
       )}
       <span className="ml-auto" />
+      {state.violations.length > 0 && (
+        <span
+          className="rounded bg-destructive/20 px-1.5 text-destructive"
+          title={`Absolute-path git remote ops seen in terminals (shim bypass):\n${state.violations
+            .slice(-5)
+            .map((v) => `${v.ts} ${v.command}`)
+            .join('\n')}`}
+        >
+          ⚠ {state.violations.length} bypass
+        </span>
+      )}
       {failed > 0 && <span className="text-destructive">{failed} failed</span>}
       {passed > 0 && <span className="text-emerald-400">{passed} passed</span>}
       <span>⌨ {terminals}</span>

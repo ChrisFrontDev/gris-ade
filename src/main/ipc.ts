@@ -11,6 +11,7 @@ import {
   setRepoRole,
   unregisterRepo
 } from './workspace/registry'
+import { approveAndRun, listBlockedOps } from './agents/approvals'
 import { spawnAgent } from './agents/spawn'
 import { resolveTargets, runScoped } from './commands/runner'
 import { fileVersions, listChangedFiles } from './git/diff'
@@ -20,6 +21,7 @@ import {
   cleanupTask,
   createTask,
   planTask,
+  renameWorktreeBranch,
   retryWorktree
 } from './tasks/tasks'
 
@@ -89,6 +91,10 @@ export function registerIpcHandlers(): void {
     return excludeWorktreesDir(workspace, mode)
   })
 
+  handle('worktree:renameBranch', ({ workspaceId, taskId, worktreeId, branch }) =>
+    renameWorktreeBranch(workspaceId, taskId, worktreeId, branch)
+  )
+
   handle('command:run', async ({ workspaceId, target, command, kind, taskId }) => ({
     results: await runScoped(workspaceId, target, command, kind, taskId)
   }))
@@ -120,6 +126,13 @@ export function registerIpcHandlers(): void {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
     return spawnAgent(workspace, taskId, repoId, agent)
+  })
+  handle('agent:blockedOps', async ({ taskId }) => ({ ops: await listBlockedOps(taskId) }))
+  handle('agent:approveRemote', async ({ workspaceId, taskId, op }) => {
+    const workspace = getState().workspaces.find((w) => w.id === workspaceId)
+    if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
+    const result = await approveAndRun(workspace, taskId, op)
+    return { exitCode: result.exitCode }
   })
 
   handle('fs:list', async ({ workspaceId, path }) => {

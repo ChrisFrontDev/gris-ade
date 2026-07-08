@@ -192,6 +192,13 @@ export interface CommandRun {
   results: CommandResult[]
 }
 
+/** A shim-bypass sighting: an absolute-path remote git op seen in a PTY transcript. */
+export interface BypassViolation {
+  ts: string
+  ptyId: string
+  command: string
+}
+
 /** Full application state owned by the main process and pushed to the renderer. */
 export interface AppState {
   workspaces: WorkspaceRoot[]
@@ -202,10 +209,13 @@ export interface AppState {
   testStatus: Record<string, TestOutcome>
   /** most recent scoped command run, grouped by target. Transient. */
   lastCommandRun?: CommandRun
+  /** shim-bypass flags from transcript scanning. Transient. */
+  violations: BypassViolation[]
 }
 
 export const INITIAL_APP_STATE: AppState = {
   workspaces: [],
   gitStatus: {},
-  testStatus: {}
+  testStatus: {},
+  violations: []
 }
