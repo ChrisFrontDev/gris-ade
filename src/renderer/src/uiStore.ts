@@ -1,17 +1,35 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * Center-area tab model, Orca-style: the overview, review surfaces and
- * terminals are all peer tabs. Terminal tabs own their PTY — closing one
- * disposes the session.
+ * Center-area tab model, Orca-style: the overview, review surfaces,
+ * terminals, editors and browsers are all peer tabs. Every tab except the
+ * overview belongs to ONE workspace — the strip only shows the active
+ * workspace's tabs, while hidden workspaces keep their terminals alive.
+ * Closing a terminal tab disposes its PTY.
  */
 
 export type Tab =
   | { id: 'overview'; kind: 'overview'; label: string }
-  | { id: string; kind: 'review'; label: string; taskId: string }
-  | { id: string; kind: 'terminal'; label: string; ptyId: string; cwd: string; repoName?: string }
-  | { id: string; kind: 'editor'; label: string; path: string; repoName?: string; dirty?: boolean }
-  | { id: string; kind: 'browser'; label: string; url: string }
+  | { id: string; kind: 'review'; label: string; taskId: string; workspaceId: string }
+  | {
+      id: string
+      kind: 'terminal'
+      label: string
+      ptyId: string
+      cwd: string
+      repoName?: string
+      workspaceId: string
+    }
+  | {
+      id: string
+      kind: 'editor'
+      label: string
+      path: string
+      repoName?: string
+      dirty?: boolean
+      workspaceId: string
+    }
+  | { id: string; kind: 'browser'; label: string; url: string; workspaceId: string }
 
 interface UiState {
   tabs: Tab[]
@@ -40,16 +58,21 @@ export function useUi(): UiState {
   )
 }
 
+/** tabs belonging to a workspace (the overview is shared across all) */
+export function tabsForWorkspace(tabs: Tab[], workspaceId: string): Tab[] {
+  return tabs.filter((t) => t.kind === 'overview' || t.workspaceId === workspaceId)
+}
+
 export function activateTab(id: string): void {
   if (state.tabs.some((t) => t.id === id)) set({ ...state, activeTabId: id })
 }
 
-export function openReviewTab(taskId: string, label: string): void {
+export function openReviewTab(workspaceId: string, taskId: string, label: string): void {
   const id = `review:${taskId}`
   if (!state.tabs.some((t) => t.id === id)) {
     set({
       ...state,
-      tabs: [...state.tabs, { id, kind: 'review', label, taskId }],
+      tabs: [...state.tabs, { id, kind: 'review', label, taskId, workspaceId }],
       activeTabId: id
     })
   } else {
@@ -57,30 +80,36 @@ export function openReviewTab(taskId: string, label: string): void {
   }
 }
 
-export function openTerminalTab(session: {
-  id: string
-  label: string
-  cwd: string
-  repoName?: string
-}): void {
+export function openTerminalTab(
+  workspaceId: string,
+  session: { id: string; label: string; cwd: string; repoName?: string }
+): void {
   const id = `term:${session.id}`
   set({
     ...state,
     tabs: [
       ...state.tabs,
-      { id, kind: 'terminal', label: session.label, ptyId: session.id, cwd: session.cwd, repoName: session.repoName }
+      {
+        id,
+        kind: 'terminal',
+        label: session.label,
+        ptyId: session.id,
+        cwd: session.cwd,
+        repoName: session.repoName,
+        workspaceId
+      }
     ],
     activeTabId: id
   })
 }
 
-export function openFileTab(path: string, repoName?: string): void {
-  const id = `file:${path}`
+export function openFileTab(workspaceId: string, path: string, repoName?: string): void {
+  const id = `file:${workspaceId}:${path}`
   if (!state.tabs.some((t) => t.id === id)) {
     const label = path.split('/').pop() ?? path
     set({
       ...state,
-      tabs: [...state.tabs, { id, kind: 'editor', label, path, repoName }],
+      tabs: [...state.tabs, { id, kind: 'editor', label, path, repoName, workspaceId }],
       activeTabId: id
     })
   } else {
@@ -97,7 +126,7 @@ export function setEditorDirty(path: string, dirty: boolean): void {
 
 let browserCounter = 0
 
-export function openBrowserTab(url: string): void {
+export function openBrowserTab(workspaceId: string, url: string): void {
   const id = `browser:${++browserCounter}`
   let label: string
   try {
@@ -107,7 +136,7 @@ export function openBrowserTab(url: string): void {
   }
   set({
     ...state,
-    tabs: [...state.tabs, { id, kind: 'browser', label, url }],
+    tabs: [...state.tabs, { id, kind: 'browser', label, url, workspaceId }],
     activeTabId: id
   })
 }
@@ -126,10 +155,14 @@ export function closeTab(id: string): void {
     void window.gris.invoke('pty:dispose', { id: tab.ptyId })
   }
   const tabs = state.tabs.filter((t) => t.id !== id)
+  // fall back within the SAME workspace, else the overview
+  const sibling = [...tabs]
+    .reverse()
+    .find((t) => t.kind !== 'overview' && t.workspaceId === tab.workspaceId)
   set({
     ...state,
     tabs,
-    activeTabId: state.activeTabId === id ? tabs[tabs.length - 1].id : state.activeTabId
+    activeTabId: state.activeTabId === id ? (sibling?.id ?? 'overview') : state.activeTabId
   })
 }
 

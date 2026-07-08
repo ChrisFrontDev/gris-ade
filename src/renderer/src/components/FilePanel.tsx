@@ -46,7 +46,7 @@ export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
 
   function toggle(entry: Entry): void {
     if (entry.kind !== 'dir') {
-      openFileTab(entry.path, repoNameFor(entry.ownerRepoId))
+      openFileTab(workspace.id, entry.path, repoNameFor(entry.ownerRepoId))
       return
     }
     setExpanded((prev) => {

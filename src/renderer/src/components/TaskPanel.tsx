@@ -127,7 +127,7 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
             <div className="flex gap-2">
               <button
                 className="rounded-md border border-border px-3 py-1 text-xs hover:bg-accent"
-                onClick={() => openReviewTab(task.id, `review · ${task.slug}`)}
+                onClick={() => openReviewTab(workspace.id, task.id, `review · ${task.slug}`)}
               >
                 Review
               </button>
@@ -228,7 +228,9 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                               repoId: worktree.repoId,
                               agent
                             })
-                            .then((session) => openTerminalTab({ ...session, repoName: repo?.name }))
+                            .then((session) =>
+                              openTerminalTab(workspace.id, { ...session, repoName: repo?.name })
+                            )
                         }
                       >
                         ▶ {agent}

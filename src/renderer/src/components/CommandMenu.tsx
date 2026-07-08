@@ -52,7 +52,7 @@ export function CommandMenu({
 
   async function newTerminal(repoId?: string, repoName?: string): Promise<void> {
     const session = await window.gris.invoke('pty:openScoped', { workspaceId: workspace.id, repoId })
-    openTerminalTab({ ...session, repoName })
+    openTerminalTab(workspace.id, { ...session, repoName })
     onClose()
   }
 
@@ -65,7 +65,7 @@ export function CommandMenu({
       repoId,
       agent
     })
-    openTerminalTab({ ...session, repoName: repo?.name })
+    openTerminalTab(workspace.id, { ...session, repoName: repo?.name })
     onClose()
   }
 
@@ -89,10 +89,10 @@ export function CommandMenu({
             if (e.key === 'Escape') onClose()
             if (e.key === 'Enter') {
               if (looksLikeUrl(query)) {
-                openBrowserTab(normalizeUrl(query))
+                openBrowserTab(workspace.id, normalizeUrl(query))
                 onClose()
               } else if (files[0]) {
-                openFileTab(files[0].path)
+                openFileTab(workspace.id, files[0].path)
                 onClose()
               }
             }
@@ -105,7 +105,7 @@ export function CommandMenu({
             <button
               className={item}
               onClick={() => {
-                openBrowserTab(normalizeUrl(query))
+                openBrowserTab(workspace.id, normalizeUrl(query))
                 onClose()
               }}
             >
@@ -120,7 +120,7 @@ export function CommandMenu({
               key={file.path}
               className={item}
               onClick={() => {
-                openFileTab(file.path)
+                openFileTab(workspace.id, file.path)
                 onClose()
               }}
             >
@@ -143,7 +143,7 @@ export function CommandMenu({
               <button
                 className={item}
                 onClick={() => {
-                  openBrowserTab('https://www.google.com')
+                  openBrowserTab(workspace.id, 'https://www.google.com')
                   onClose()
                 }}
               >

@@ -10,6 +10,7 @@ import {
   markTerminalExited,
   openBrowserTab,
   openTerminalTab,
+  tabsForWorkspace,
   useUi,
   type Tab
 } from './uiStore'
@@ -26,24 +27,26 @@ import { WorkspaceView } from './screens/WorkspaceView'
 
 function TabStrip({
   workspace,
+  tabs,
+  activeTabId,
   onOpenMenu
 }: {
   workspace: WorkspaceRoot
+  tabs: Tab[]
+  activeTabId: string
   onOpenMenu: () => void
 }): React.JSX.Element {
-  const ui = useUi()
-
   return (
     <div
       className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-2"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
-      {ui.tabs.map((tab: Tab) => (
+      {tabs.map((tab: Tab) => (
         <div
           key={tab.id}
           className={cn(
             'group flex max-w-52 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5',
-            tab.id === ui.activeTabId
+            tab.id === activeTabId
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:text-foreground'
           )}
@@ -115,11 +118,11 @@ export default function App(): React.JSX.Element {
         if (workspace) {
           void window.gris
             .invoke('pty:openScoped', { workspaceId: workspace.id })
-            .then((session) => openTerminalTab(session))
+            .then((session) => openTerminalTab(workspace.id, session))
         }
       } else if (e.key.toLowerCase() === 'b' && e.shiftKey) {
         e.preventDefault()
-        openBrowserTab('https://www.google.com')
+        if (workspace) openBrowserTab(workspace.id, 'https://www.google.com')
       } else if (e.key === 'k') {
         e.preventDefault()
         setShowMenu((v) => !v)
@@ -153,7 +156,10 @@ export default function App(): React.JSX.Element {
     )
   }
 
-  const activeTab = ui.tabs.find((t) => t.id === ui.activeTabId) ?? ui.tabs[0]
+  // only this workspace's tabs are visible; if the globally-active tab
+  // belongs to another workspace, fall back to the overview
+  const visibleTabs = tabsForWorkspace(ui.tabs, workspace.id)
+  const activeTab = visibleTabs.find((t) => t.id === ui.activeTabId) ?? visibleTabs[0]
 
   return (
     <div className="flex h-screen flex-col">
@@ -161,7 +167,12 @@ export default function App(): React.JSX.Element {
         <Sidebar state={state} onNewTask={() => setShowWizard(true)} />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <TabStrip workspace={workspace} onOpenMenu={() => setShowMenu(true)} />
+          <TabStrip
+            workspace={workspace}
+            tabs={visibleTabs}
+            activeTabId={activeTab.id}
+            onOpenMenu={() => setShowMenu(true)}
+          />
           <div className="relative min-h-0 flex-1">
             {/* overview / review render only when active; terminals, editors
                 and browsers stay mounted so their state survives tab switches */}
@@ -181,6 +192,9 @@ export default function App(): React.JSX.Element {
                   />
                 ) : null
               })()}
+            {/* ALL workspaces' persistent tabs stay mounted (terminals keep
+                running in the background); only the active workspace's
+                active tab is visible */}
             {ui.tabs
               .filter(
                 (t): t is Extract<Tab, { kind: 'terminal' | 'editor' | 'browser' }> =>
@@ -192,7 +206,7 @@ export default function App(): React.JSX.Element {
                   className={cn(
                     'absolute inset-0 bg-term',
                     tab.kind === 'terminal' && 'p-1',
-                    tab.id !== ui.activeTabId && 'invisible'
+                    tab.id !== activeTab.id && 'invisible'
                   )}
                 >
                   {tab.kind === 'terminal' ? (
