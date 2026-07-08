@@ -164,9 +164,30 @@ export function TaskWizard({
         )}
 
         <div className="mb-4 space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Repos in scope
-          </p>
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Repos in scope
+              <span className="ml-2 normal-case tracking-normal">
+                {selected.size}/{workspace.repos.length}
+              </span>
+            </p>
+            <div className="flex gap-1">
+              <button
+                className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+                disabled={selected.size === workspace.repos.length}
+                onClick={() => setSelected(new Set(workspace.repos.map((r) => r.id)))}
+              >
+                select all
+              </button>
+              <button
+                className="rounded border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+                disabled={selected.size === 0}
+                onClick={() => setSelected(new Set())}
+              >
+                clear
+              </button>
+            </div>
+          </div>
           {workspace.repos.map((repo) => {
             const repoPlan = plan?.find((p) => p.repoId === repo.id)
             const override = overrides[repo.id] ?? {}

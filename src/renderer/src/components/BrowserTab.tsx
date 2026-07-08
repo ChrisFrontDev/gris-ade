@@ -10,6 +10,9 @@ type WebviewElement = HTMLElement & {
   reload(): void
   getURL(): string
   loadURL(url: string): Promise<void>
+  openDevTools(): void
+  closeDevTools(): void
+  isDevToolsOpened(): boolean
 }
 
 export function normalizeUrl(input: string): string {
@@ -97,6 +100,18 @@ export function BrowserTab({ tabId, initialUrl }: { tabId: string; initialUrl: s
           }}
           spellCheck={false}
         />
+        <button
+          className="rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          title="Toggle DevTools for this page"
+          onClick={() => {
+            const webview = webviewRef.current
+            if (!webview) return
+            if (webview.isDevToolsOpened()) webview.closeDevTools()
+            else webview.openDevTools()
+          }}
+        >
+          {'{ }'}
+        </button>
       </div>
       {/* boolean attributes like allowpopups are enabled by PRESENCE — omit to keep popups off */}
       <webview ref={webviewRef} src={initialUrl} className="min-h-0 flex-1" />
