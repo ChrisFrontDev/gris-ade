@@ -198,7 +198,8 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                         onClick={() =>
                           openGitPanel(workspace.id, {
                             repoId: worktree.repoId,
-                            worktreeId: worktree.id
+                            worktreeId: worktree.id,
+                            taskId: task.id
                           })
                         }
                       >

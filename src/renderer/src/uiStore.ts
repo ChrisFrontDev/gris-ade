@@ -53,15 +53,18 @@ interface UiState {
   activeTabId: string
   /** which panel the right sidebar shows (Orca-style: files ⇄ source control) */
   rightPanel: 'files' | 'git'
-  /** per-workspace selected checkout for the git panel */
-  gitTargets: Record<string, { repoId: string; worktreeId?: string }>
+  /** per-workspace git panel scope: 'workspace' (primary checkouts) or a task id */
+  gitScopes: Record<string, string>
+  /** per-workspace repo group to highlight/expand when the panel opens */
+  gitFocus: Record<string, { repoId: string; worktreeId?: string }>
 }
 
 let state: UiState = {
   tabs: [{ id: 'overview', kind: 'overview', label: 'overview' }],
   activeTabId: 'overview',
   rightPanel: 'files',
-  gitTargets: {}
+  gitScopes: {},
+  gitFocus: {}
 }
 
 const listeners = new Set<() => void>()
@@ -109,15 +112,28 @@ export function setRightPanel(mode: 'files' | 'git'): void {
   set({ ...state, rightPanel: mode })
 }
 
-/** Show the git panel in the right sidebar, optionally scoped to a checkout. */
+/** Select what the git panel operates on: primary checkouts or one task's worktrees. */
+export function setGitScope(workspaceId: string, scope: string): void {
+  set({ ...state, gitScopes: { ...state.gitScopes, [workspaceId]: scope } })
+}
+
+/** Show the git panel; a target scopes it to that task and focuses the repo group. */
 export function openGitPanel(
   workspaceId: string,
-  target?: { repoId: string; worktreeId?: string }
+  target?: { repoId: string; worktreeId?: string; taskId?: string }
 ): void {
   set({
     ...state,
     rightPanel: 'git',
-    gitTargets: target ? { ...state.gitTargets, [workspaceId]: target } : state.gitTargets
+    gitScopes: target
+      ? { ...state.gitScopes, [workspaceId]: target.taskId ?? 'workspace' }
+      : state.gitScopes,
+    gitFocus: target
+      ? {
+          ...state.gitFocus,
+          [workspaceId]: { repoId: target.repoId, worktreeId: target.worktreeId }
+        }
+      : state.gitFocus
   })
 }
 

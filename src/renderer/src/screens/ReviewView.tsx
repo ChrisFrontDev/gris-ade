@@ -142,7 +142,8 @@ export function ReviewView({
                     onClick={() =>
                       openGitPanel(workspace.id, {
                         repoId: repo.repoId,
-                        worktreeId: repo.worktreeId
+                        worktreeId: repo.worktreeId,
+                        taskId: task.id
                       })
                     }
                   >

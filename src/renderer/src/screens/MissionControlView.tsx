@@ -377,7 +377,7 @@ function AttentionJump({ item, state }: { item: AttentionItem; state: AppState }
               label="source control"
               onClick={() =>
                 void jumpToWorkspace(ws.id).then(() =>
-                  openGitPanel(ws.id, { repoId: wt.repoId, worktreeId: wt.id })
+                  openGitPanel(ws.id, { repoId: wt.repoId, worktreeId: wt.id, taskId: task.id })
                 )
               }
             />
