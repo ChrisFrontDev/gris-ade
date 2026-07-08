@@ -45,8 +45,9 @@ export function rankAttention(items: AttentionItem[]): AttentionItem[] {
   return [...items].sort((a, b) => KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind])
 }
 
-async function jumpToWorkspace(workspaceId: string): Promise<void> {
-  await window.gris.invoke('workspace:setActive', { workspaceId })
+/** Every jump selects the right working context first: a task, or primary. */
+async function jumpToContext(workspaceId: string, taskId?: string): Promise<void> {
+  await window.gris.invoke('task:setActive', { workspaceId, taskId })
 }
 
 /**
@@ -241,7 +242,7 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
                   <button
                     className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-accent"
                     onClick={() =>
-                      void jumpToWorkspace(ws.id).then(() =>
+                      void jumpToContext(ws.id, task.id).then(() =>
                         openReviewTab(ws.id, task.id, `review · ${task.slug}`)
                       )
                     }
@@ -250,9 +251,10 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
                   </button>
                   <button
                     className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-accent"
-                    onClick={() => void jumpToWorkspace(ws.id)}
+                    title="make this task the working context"
+                    onClick={() => void jumpToContext(ws.id, task.id)}
                   >
-                    go to workspace
+                    select
                   </button>
                 </div>
               </li>
@@ -364,7 +366,7 @@ function AttentionJump({ item, state }: { item: AttentionItem; state: AppState }
           <JumpButton
             label="source control"
             onClick={() =>
-              void jumpToWorkspace(ws.id).then(() => openGitPanel(ws.id, { repoId: repo.id }))
+              void jumpToContext(ws.id).then(() => openGitPanel(ws.id, { repoId: repo.id }))
             }
           />
         )
@@ -376,8 +378,8 @@ function AttentionJump({ item, state }: { item: AttentionItem; state: AppState }
             <JumpButton
               label="source control"
               onClick={() =>
-                void jumpToWorkspace(ws.id).then(() =>
-                  openGitPanel(ws.id, { repoId: wt.repoId, worktreeId: wt.id, taskId: task.id })
+                void jumpToContext(ws.id, task.id).then(() =>
+                  openGitPanel(ws.id, { repoId: wt.repoId, worktreeId: wt.id })
                 )
               }
             />
@@ -393,19 +395,35 @@ function AttentionJump({ item, state }: { item: AttentionItem; state: AppState }
       return (
         <JumpButton
           label="open terminal"
-          onClick={() => void jumpToWorkspace(session.workspaceId).then(() => activateTab(tabId))}
+          onClick={() =>
+            void jumpToContext(session.workspaceId, session.taskId).then(() => activateTab(tabId))
+          }
         />
       )
     }
     return <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">terminal closed</span>
   }
-  if (item.kind === 'setup-failed' || item.kind === 'tests-failed') {
+  if (item.kind === 'setup-failed') {
+    // key is `setup:<worktreeId>` — select the owning task's context
+    for (const ws of state.workspaces) {
+      const task = ws.tasks.find((t) => t.worktrees.some((wt) => wt.id === kindId))
+      if (task) {
+        return (
+          <JumpButton
+            label="open task"
+            onClick={() => void jumpToContext(ws.id, task.id).then(() => activateTab('overview'))}
+          />
+        )
+      }
+    }
+  }
+  if (item.kind === 'tests-failed') {
     const ws = state.workspaces.find((w) => w.name === item.workspaceName)
     if (ws) {
       return (
         <JumpButton
           label="go to workspace"
-          onClick={() => void jumpToWorkspace(ws.id).then(() => activateTab('overview'))}
+          onClick={() => void jumpToContext(ws.id).then(() => activateTab('overview'))}
         />
       )
     }
@@ -469,7 +487,9 @@ function SessionRow({
         disabled={!hasTab}
         title={hasTab ? 'open the terminal tab' : 'terminal tab was closed — the PTY is gone'}
         onClick={() =>
-          void jumpToWorkspace(session.workspaceId).then(() => activateTab(`term:${session.id}`))
+          void jumpToContext(session.workspaceId, session.taskId).then(() =>
+            activateTab(`term:${session.id}`)
+          )
         }
       >
         terminal

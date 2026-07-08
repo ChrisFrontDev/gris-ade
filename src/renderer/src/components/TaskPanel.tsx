@@ -112,7 +112,13 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
             <div className="flex gap-2">
               <button
                 className="rounded-md border border-border px-3 py-1 text-xs hover:bg-accent"
-                onClick={() => openReviewTab(workspace.id, task.id, `review · ${task.slug}`)}
+                onClick={() => {
+                  void window.gris.invoke('task:setActive', {
+                    workspaceId: workspace.id,
+                    taskId: task.id
+                  })
+                  openReviewTab(workspace.id, task.id, `review · ${task.slug}`)
+                }}
               >
                 Review
               </button>
@@ -195,13 +201,16 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                       <button
                         className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
                         title="Stage, commit and push this worktree in source control"
-                        onClick={() =>
-                          openGitPanel(workspace.id, {
-                            repoId: worktree.repoId,
-                            worktreeId: worktree.id,
+                        onClick={() => {
+                          void window.gris.invoke('task:setActive', {
+                            workspaceId: workspace.id,
                             taskId: task.id
                           })
-                        }
+                          openGitPanel(workspace.id, {
+                            repoId: worktree.repoId,
+                            worktreeId: worktree.id
+                          })
+                        }}
                       >
                         commit
                       </button>
@@ -220,7 +229,11 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                             ? 'Start claude in this worktree (settings-enforced boundaries, audited, remote git blocked)'
                             : 'Start codex in this worktree — enforcement is ADVISORY: codex has no settings.json equivalent; it relies on cwd scoping, AGENTS.md and the audited git shim'
                         }
-                        onClick={() =>
+                        onClick={() => {
+                          void window.gris.invoke('task:setActive', {
+                            workspaceId: workspace.id,
+                            taskId: task.id
+                          })
                           void window.gris
                             .invoke('agent:spawn', {
                               workspaceId: workspace.id,
@@ -229,9 +242,13 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                               agent
                             })
                             .then((session) =>
-                              openTerminalTab(workspace.id, { ...session, repoName: repo?.name })
+                              openTerminalTab(
+                                workspace.id,
+                                { ...session, repoName: repo?.name },
+                                task.id
+                              )
                             )
-                        }
+                        }}
                       >
                         ▶ {agent}
                         {agent === 'codex' && <span className="ml-1 text-amber-400/90">adv</span>}

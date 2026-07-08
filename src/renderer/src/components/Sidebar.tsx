@@ -116,10 +116,16 @@ function WorkspaceSection({
   /** per-node expand overrides; without one, active-workspace nodes are open */
   const [nodeOverrides, setNodeOverrides] = useState<Record<string, boolean>>({})
   const activeTasks = [...workspace.tasks].reverse().filter((t) => t.status === 'active')
+  const selectedTaskId = isActive ? state.activeTaskId : undefined
 
   const isNodeOpen = (key: string): boolean => nodeOverrides[key] ?? isActive
   const toggleNode = (key: string): void =>
     setNodeOverrides((prev) => ({ ...prev, [key]: !isNodeOpen(key) }))
+
+  /** make a task (or, with undefined, the primary checkouts) the working context */
+  function selectContext(taskId?: string): void {
+    void window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
+  }
 
   async function openScopedTerminal(
     repoId: string,
@@ -131,7 +137,7 @@ function WorkspaceSection({
       repoId,
       taskId
     })
-    openTerminalTab(workspace.id, { ...session, repoName })
+    openTerminalTab(workspace.id, { ...session, repoName }, taskId)
   }
 
   async function spawnAgent(
@@ -140,13 +146,15 @@ function WorkspaceSection({
     repoName: string,
     agent: 'claude' | 'codex'
   ): Promise<void> {
+    // launching an agent pulls its task into focus
+    void window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
     const session = await window.gris.invoke('agent:spawn', {
       workspaceId: workspace.id,
       taskId,
       repoId,
       agent
     })
-    openTerminalTab(workspace.id, { ...session, repoName })
+    openTerminalTab(workspace.id, { ...session, repoName }, taskId)
   }
 
   return (
@@ -189,8 +197,10 @@ function WorkspaceSection({
             workspace={workspace}
             state={state}
             isActive={isActive}
+            selected={isActive && !selectedTaskId}
             open={isNodeOpen(`primary:${workspace.id}`)}
             onToggle={() => toggleNode(`primary:${workspace.id}`)}
+            onSelect={() => selectContext(undefined)}
             onOpenTerminal={openScopedTerminal}
           />
 
@@ -200,8 +210,10 @@ function WorkspaceSection({
               workspace={workspace}
               state={state}
               task={task}
+              selected={selectedTaskId === task.id}
               open={isNodeOpen(`task:${task.id}`)}
               onToggle={() => toggleNode(`task:${task.id}`)}
+              onSelect={() => selectContext(task.id)}
               onOpenTerminal={openScopedTerminal}
               onSpawnAgent={spawnAgent}
             />
@@ -217,15 +229,19 @@ function PrimaryGroup({
   workspace,
   state,
   isActive,
+  selected,
   open,
   onToggle,
+  onSelect,
   onOpenTerminal
 }: {
   workspace: WorkspaceRoot
   state: AppState
   isActive: boolean
+  selected: boolean
   open: boolean
   onToggle: () => void
+  onSelect: () => void
   onOpenTerminal: (repoId: string, repoName: string) => Promise<void>
 }): React.JSX.Element {
   const [showDetected, setShowDetected] = useState(false)
@@ -236,18 +252,28 @@ function PrimaryGroup({
   return (
     <div className="mb-0.5">
       <button
-        className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-accent"
-        onClick={onToggle}
+        className={cn(
+          'flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left',
+          selected ? 'bg-accent' : 'hover:bg-accent/60'
+        )}
+        title="the repos' main checkouts — click to make this the working context"
+        onClick={() => (selected ? onToggle() : onSelect())}
       >
         <span
           className={cn(
-            'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform',
+            'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform hover:text-foreground',
             open && 'rotate-90'
           )}
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggle()
+          }}
         >
           ›
         </span>
-        <span className="text-[12px] text-muted-foreground">primary</span>
+        <span className={cn('text-[12px]', selected ? 'text-foreground' : 'text-muted-foreground')}>
+          primary
+        </span>
         {dirtyCount > 0 && (
           <span className="font-mono text-[10px] text-amber-500" title="dirty repos">
             {dirtyCount}
@@ -263,7 +289,10 @@ function PrimaryGroup({
               <div
                 key={repo.id}
                 className="group flex cursor-default items-center gap-2 rounded-md px-2 py-1 hover:bg-accent"
-                onClick={() => openGitPanel(workspace.id, { repoId: repo.id })}
+                onClick={() => {
+                  onSelect()
+                  openGitPanel(workspace.id, { repoId: repo.id })
+                }}
                 onDoubleClick={() => void onOpenTerminal(repo.id, repo.name)}
                 title={`${repo.path}\nclick: source control · double-click: terminal`}
               >
@@ -369,16 +398,20 @@ function TaskNode({
   workspace,
   state,
   task,
+  selected,
   open,
   onToggle,
+  onSelect,
   onOpenTerminal,
   onSpawnAgent
 }: {
   workspace: WorkspaceRoot
   state: AppState
   task: TaskRecord
+  selected: boolean
   open: boolean
   onToggle: () => void
+  onSelect: () => void
   onOpenTerminal: (repoId: string, repoName: string, taskId?: string) => Promise<void>
   onSpawnAgent: (
     taskId: string,
@@ -393,15 +426,22 @@ function TaskNode({
   return (
     <div className="mb-0.5">
       <div
-        className="group flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-accent"
-        onClick={onToggle}
-        title={`${task.title}\n${workspace.worktreesDir}/${task.slug}/`}
+        className={cn(
+          'group flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1',
+          selected ? 'bg-accent' : 'hover:bg-accent/60'
+        )}
+        onClick={() => (selected ? onToggle() : onSelect())}
+        title={`${task.title}\n${workspace.worktreesDir}/${task.slug}/\nclick: make this the working context`}
       >
         <span
           className={cn(
-            'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform',
+            'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform hover:text-foreground',
             open && 'rotate-90'
           )}
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggle()
+          }}
         >
           ›
         </span>
@@ -412,13 +452,18 @@ function TaskNode({
           )}
           title={anyFailed ? 'a worktree failed' : anyPending ? 'setup pending' : 'all ready'}
         />
-        <span className="truncate font-mono text-[12px]">{task.slug}</span>
+        <span
+          className={cn('truncate font-mono text-[12px]', !selected && 'text-muted-foreground')}
+        >
+          {task.slug}
+        </span>
         <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
           <button
             className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
             title="Review this task's diffs"
             onClick={(e) => {
               e.stopPropagation()
+              onSelect()
               openReviewTab(workspace.id, task.id, `review · ${task.slug}`)
             }}
           >
@@ -429,11 +474,11 @@ function TaskNode({
             title="Open source control in this task's scope"
             onClick={(e) => {
               e.stopPropagation()
+              onSelect()
               const first = task.worktrees.find((wt) => wt.setupState === 'ready')
               openGitPanel(workspace.id, {
                 repoId: first?.repoId ?? workspace.repos[0]?.id ?? '',
-                worktreeId: first?.id,
-                taskId: task.id
+                worktreeId: first?.id
               })
             }}
           >
@@ -453,14 +498,14 @@ function TaskNode({
               <div
                 key={worktree.id}
                 className="group/wt flex cursor-default items-center gap-2 rounded-md px-2 py-1 hover:bg-accent"
-                onClick={() =>
-                  ready &&
+                onClick={() => {
+                  if (!ready) return
+                  onSelect()
                   openGitPanel(workspace.id, {
                     repoId: worktree.repoId,
-                    worktreeId: worktree.id,
-                    taskId: task.id
+                    worktreeId: worktree.id
                   })
-                }
+                }}
                 onDoubleClick={() => ready && void onOpenTerminal(worktree.repoId, repoName, task.id)}
                 title={`${worktree.path}\n${worktree.branch}${
                   worktree.setupError ? `\n${worktree.setupError}` : ''

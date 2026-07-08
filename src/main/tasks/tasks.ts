@@ -121,6 +121,8 @@ export async function createTask(
     if (ws && t) {
       t.effectiveRootPath = computeEffectiveRoot(ws, t)
       t.setupDurationMs = Date.now() - setupStarted
+      // a freshly created task becomes the working context
+      draft.activeTaskId = t.id
     }
   })
   await generateAgentFiles(workspaceId, task.id)
@@ -334,6 +336,8 @@ export async function cleanupTask(
     t.worktrees = t.worktrees.filter((wt) => !removedIds.has(wt.id))
     if (t.worktrees.length === 0) t.status = 'cleaned'
     t.effectiveRootPath = computeEffectiveRoot(ws, t)
+    // a cleaned task can no longer be the working context
+    if (t.status === 'cleaned' && draft.activeTaskId === t.id) draft.activeTaskId = undefined
   })
 
   // tidy the task directory ONLY if it is genuinely empty — detached

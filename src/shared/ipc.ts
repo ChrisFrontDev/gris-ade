@@ -77,6 +77,9 @@ export interface Actions {
     req: { workspaceId: string; mode: 'gitignore' | 'exclude' }
     res: void
   }
+  /** Select the working context: a task (tabs/git follow it) or, with
+   *  taskId omitted, the workspace's primary checkouts. */
+  'task:setActive': { req: { workspaceId: string; taskId?: string }; res: void }
   /** Rename a task branch (created worktrees only). */
   'worktree:renameBranch': {
     req: { workspaceId: string; taskId: string; worktreeId: string; branch: string }

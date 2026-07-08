@@ -3,7 +3,7 @@ import { PUSH } from '@shared/ipc'
 import type { WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
-import { activeWorkspace, useAppState } from './store'
+import { activeTask, activeWorkspace, useAppState } from './store'
 import {
   activateTab,
   closeTab,
@@ -12,7 +12,8 @@ import {
   openMissionControl,
   openTerminalTab,
   setRightPanel,
-  tabsForWorkspace,
+  syncContext,
+  tabsForContext,
   useUi,
   type Tab
 } from './uiStore'
@@ -32,11 +33,13 @@ import { WorkspaceView } from './screens/WorkspaceView'
 
 function TabStrip({
   workspace,
+  contextLabel,
   tabs,
   activeTabId,
   onOpenMenu
 }: {
   workspace: WorkspaceRoot
+  contextLabel: string
   tabs: Tab[]
   activeTabId: string
   onOpenMenu: () => void
@@ -46,6 +49,12 @@ function TabStrip({
       className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-2"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
+      <span
+        className="mr-1 shrink-0 rounded bg-panel px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+        title={`working context: ${contextLabel} — tabs and source control follow it`}
+      >
+        {contextLabel}
+      </span>
       {tabs.map((tab: Tab) => (
         <div
           key={tab.id}
@@ -108,6 +117,7 @@ function TabStrip({
 export default function App(): React.JSX.Element {
   const state = useAppState()
   const workspace = activeWorkspace(state)
+  const task = activeTask(state)
   const ui = useUi()
   const [showWizard, setShowWizard] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
@@ -115,6 +125,11 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     return window.gris.on(PUSH.ptyExit, ({ id }) => markTerminalExited(id))
   }, [])
+
+  // mirror the working context so new tabs are stamped with it
+  useEffect(() => {
+    syncContext(workspace?.id, task?.id)
+  }, [workspace?.id, task?.id])
 
   // global shortcuts: ⌘T terminal · ⌘⇧B browser · ⌘K launcher · ⌘⇧M mission control
   useEffect(() => {
@@ -124,8 +139,8 @@ export default function App(): React.JSX.Element {
         e.preventDefault()
         if (workspace) {
           void window.gris
-            .invoke('pty:openScoped', { workspaceId: workspace.id })
-            .then((session) => openTerminalTab(workspace.id, session))
+            .invoke('pty:openScoped', { workspaceId: workspace.id, taskId: task?.id })
+            .then((session) => openTerminalTab(workspace.id, session, task?.id))
         }
       } else if (e.key.toLowerCase() === 'b' && e.shiftKey) {
         e.preventDefault()
@@ -169,9 +184,9 @@ export default function App(): React.JSX.Element {
     )
   }
 
-  // only this workspace's tabs are visible; if the globally-active tab
-  // belongs to another workspace, fall back to the overview
-  const visibleTabs = tabsForWorkspace(ui.tabs, workspace.id)
+  // only the selected context's tabs are visible (a task, or the
+  // workspace's primary checkouts); anything else falls back to overview
+  const visibleTabs = tabsForContext(ui.tabs, workspace.id, task?.id)
   const activeTab = visibleTabs.find((t) => t.id === ui.activeTabId) ?? visibleTabs[0]
 
   return (
@@ -182,6 +197,7 @@ export default function App(): React.JSX.Element {
         <div className="flex min-w-0 flex-1 flex-col">
           <TabStrip
             workspace={workspace}
+            contextLabel={task ? task.slug : 'primary'}
             tabs={visibleTabs}
             activeTabId={activeTab.id}
             onOpenMenu={() => setShowMenu(true)}
@@ -252,7 +268,9 @@ export default function App(): React.JSX.Element {
       <StatusBar workspace={workspace} state={state} />
 
       {showWizard && <TaskWizard workspace={workspace} onClose={() => setShowWizard(false)} />}
-      {showMenu && <CommandMenu workspace={workspace} onClose={() => setShowMenu(false)} />}
+      {showMenu && (
+        <CommandMenu workspace={workspace} taskId={task?.id} onClose={() => setShowMenu(false)} />
+      )}
     </div>
   )
 }

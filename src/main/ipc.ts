@@ -58,8 +58,20 @@ export function registerIpcHandlers(): void {
   handle('workspace:setActive', ({ workspaceId }) => {
     update((draft) => {
       if (draft.workspaces.some((w) => w.id === workspaceId)) {
+        if (draft.activeWorkspaceId !== workspaceId) draft.activeTaskId = undefined
         draft.activeWorkspaceId = workspaceId
       }
+    })
+  })
+  handle('task:setActive', ({ workspaceId, taskId }) => {
+    update((draft) => {
+      const ws = draft.workspaces.find((w) => w.id === workspaceId)
+      if (!ws) return
+      draft.activeWorkspaceId = workspaceId
+      draft.activeTaskId =
+        taskId && ws.tasks.some((t) => t.id === taskId && t.status === 'active')
+          ? taskId
+          : undefined
     })
   })
   handle('workspace:refresh', ({ workspaceId }) => refreshWorkspace(workspaceId))
@@ -68,6 +80,7 @@ export function registerIpcHandlers(): void {
       const ws = draft.workspaces.find((w) => w.id === workspaceId)
       draft.workspaces = draft.workspaces.filter((w) => w.id !== workspaceId)
       if (ws) for (const repo of ws.repos) delete draft.gitStatus[repo.id]
+      if (ws?.tasks.some((t) => t.id === draft.activeTaskId)) draft.activeTaskId = undefined
       if (draft.activeWorkspaceId === workspaceId) {
         draft.activeWorkspaceId = draft.workspaces[0]?.id
       }
@@ -118,9 +131,8 @@ export function registerIpcHandlers(): void {
   handle('pty:openScoped', ({ workspaceId, repoId, taskId }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
-    const task =
-      (taskId ? workspace.tasks.find((t) => t.id === taskId) : undefined) ??
-      [...workspace.tasks].reverse().find((t) => t.status === 'active')
+    // context is explicit: no taskId = the primary checkout, never a task worktree
+    const task = taskId ? workspace.tasks.find((t) => t.id === taskId) : undefined
     const [resolved] = resolveTargets(
       workspace,
       repoId ? { kind: 'repo', repoId } : { kind: 'workspace-root' },

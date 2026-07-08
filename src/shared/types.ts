@@ -295,6 +295,9 @@ export interface BypassViolation {
 export interface AppState {
   workspaces: WorkspaceRoot[]
   activeWorkspaceId?: string
+  /** the selected task CONTEXT — tabs, terminals and the git panel follow it.
+   *  undefined = the active workspace's primary checkouts. */
+  activeTaskId?: string
   /** repoId → live git status for the active workspace */
   gitStatus: Record<string, RepoGitStatus>
   /** repoId → outcome of the last profile test run. Transient, never persisted. */

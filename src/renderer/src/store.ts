@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AppState, WorkspaceRoot } from '@shared/types'
+import type { AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { PUSH } from '@shared/ipc'
 
 /** Subscribe to the main process's full-state push. The renderer holds no
@@ -16,4 +16,13 @@ export function useAppState(): AppState | null {
 export function activeWorkspace(state: AppState | null): WorkspaceRoot | null {
   if (!state?.activeWorkspaceId) return null
   return state.workspaces.find((w) => w.id === state.activeWorkspaceId) ?? null
+}
+
+/** The selected task context; null = the workspace's primary checkouts. */
+export function activeTask(state: AppState | null): TaskRecord | null {
+  const workspace = activeWorkspace(state)
+  if (!workspace || !state?.activeTaskId) return null
+  return (
+    workspace.tasks.find((t) => t.id === state.activeTaskId && t.status === 'active') ?? null
+  )
 }

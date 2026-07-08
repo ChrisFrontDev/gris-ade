@@ -25,6 +25,7 @@ export type Tab =
       kind: 'diff'
       label: string
       workspaceId: string
+      taskId?: string
       repoName?: string
       request: GitDiffRequest
     }
@@ -36,6 +37,7 @@ export type Tab =
       cwd: string
       repoName?: string
       workspaceId: string
+      taskId?: string
     }
   | {
       id: string
@@ -45,16 +47,15 @@ export type Tab =
       repoName?: string
       dirty?: boolean
       workspaceId: string
+      taskId?: string
     }
-  | { id: string; kind: 'browser'; label: string; url: string; workspaceId: string }
+  | { id: string; kind: 'browser'; label: string; url: string; workspaceId: string; taskId?: string }
 
 interface UiState {
   tabs: Tab[]
   activeTabId: string
   /** which panel the right sidebar shows (Orca-style: files ⇄ source control) */
   rightPanel: 'files' | 'git'
-  /** per-workspace git panel scope: 'workspace' (primary checkouts) or a task id */
-  gitScopes: Record<string, string>
   /** per-workspace repo group to highlight/expand when the panel opens */
   gitFocus: Record<string, { repoId: string; worktreeId?: string }>
 }
@@ -63,8 +64,19 @@ let state: UiState = {
   tabs: [{ id: 'overview', kind: 'overview', label: 'overview' }],
   activeTabId: 'overview',
   rightPanel: 'files',
-  gitScopes: {},
   gitFocus: {}
+}
+
+/** The working context (workspace + task), mirrored from AppState by App.
+ *  open* helpers stamp new tabs with it unless given an explicit taskId. */
+let context: { workspaceId?: string; taskId?: string } = {}
+
+export function syncContext(workspaceId?: string, taskId?: string): void {
+  context = { workspaceId, taskId }
+}
+
+function contextTask(workspaceId: string, explicit?: string): string | undefined {
+  return explicit ?? (context.workspaceId === workspaceId ? context.taskId : undefined)
 }
 
 const listeners = new Set<() => void>()
@@ -84,11 +96,19 @@ export function useUi(): UiState {
   )
 }
 
-/** tabs belonging to a workspace (overview + mission control are shared across all) */
-export function tabsForWorkspace(tabs: Tab[], workspaceId: string): Tab[] {
-  return tabs.filter(
-    (t) => t.kind === 'overview' || t.kind === 'mission' || t.workspaceId === workspaceId
-  )
+/** tab's task context: review tabs belong to their task, others to where they were opened */
+function taskOf(tab: Tab): string | undefined {
+  return 'taskId' in tab ? tab.taskId : undefined
+}
+
+/** tabs belonging to the selected context — a task, or a workspace's primary
+ *  checkouts (taskId undefined). Overview + mission control are shared. */
+export function tabsForContext(tabs: Tab[], workspaceId: string, taskId?: string): Tab[] {
+  return tabs.filter((t) => {
+    if (t.kind === 'overview' || t.kind === 'mission') return true
+    if (t.workspaceId !== workspaceId) return false
+    return taskOf(t) === taskId
+  })
 }
 
 export function activateTab(id: string): void {
@@ -112,22 +132,14 @@ export function setRightPanel(mode: 'files' | 'git'): void {
   set({ ...state, rightPanel: mode })
 }
 
-/** Select what the git panel operates on: primary checkouts or one task's worktrees. */
-export function setGitScope(workspaceId: string, scope: string): void {
-  set({ ...state, gitScopes: { ...state.gitScopes, [workspaceId]: scope } })
-}
-
-/** Show the git panel; a target scopes it to that task and focuses the repo group. */
+/** Show the git panel (it follows the active task context); a target focuses a repo group. */
 export function openGitPanel(
   workspaceId: string,
-  target?: { repoId: string; worktreeId?: string; taskId?: string }
+  target?: { repoId: string; worktreeId?: string }
 ): void {
   set({
     ...state,
     rightPanel: 'git',
-    gitScopes: target
-      ? { ...state.gitScopes, [workspaceId]: target.taskId ?? 'workspace' }
-      : state.gitScopes,
     gitFocus: target
       ? {
           ...state.gitFocus,
@@ -141,7 +153,8 @@ export function openGitPanel(
 export function openDiffTab(
   workspaceId: string,
   request: GitDiffRequest,
-  repoName?: string
+  repoName?: string,
+  taskId?: string
 ): void {
   const src =
     request.source.kind === 'commit'
@@ -158,7 +171,18 @@ export function openDiffTab(
   if (!state.tabs.some((t) => t.id === id)) {
     set({
       ...state,
-      tabs: [...state.tabs, { id, kind: 'diff', label, workspaceId, repoName, request }],
+      tabs: [
+        ...state.tabs,
+        {
+          id,
+          kind: 'diff',
+          label,
+          workspaceId,
+          taskId: contextTask(workspaceId, taskId),
+          repoName,
+          request
+        }
+      ],
       activeTabId: id
     })
   } else {
@@ -181,7 +205,8 @@ export function openMissionControl(): void {
 
 export function openTerminalTab(
   workspaceId: string,
-  session: { id: string; label: string; cwd: string; repoName?: string }
+  session: { id: string; label: string; cwd: string; repoName?: string },
+  taskId?: string
 ): void {
   const id = `term:${session.id}`
   set({
@@ -195,20 +220,37 @@ export function openTerminalTab(
         ptyId: session.id,
         cwd: session.cwd,
         repoName: session.repoName,
-        workspaceId
+        workspaceId,
+        taskId: contextTask(workspaceId, taskId)
       }
     ],
     activeTabId: id
   })
 }
 
-export function openFileTab(workspaceId: string, path: string, repoName?: string): void {
+export function openFileTab(
+  workspaceId: string,
+  path: string,
+  repoName?: string,
+  taskId?: string
+): void {
   const id = `file:${workspaceId}:${path}`
   if (!state.tabs.some((t) => t.id === id)) {
     const label = path.split('/').pop() ?? path
     set({
       ...state,
-      tabs: [...state.tabs, { id, kind: 'editor', label, path, repoName, workspaceId }],
+      tabs: [
+        ...state.tabs,
+        {
+          id,
+          kind: 'editor',
+          label,
+          path,
+          repoName,
+          workspaceId,
+          taskId: contextTask(workspaceId, taskId)
+        }
+      ],
       activeTabId: id
     })
   } else {
@@ -225,7 +267,7 @@ export function setEditorDirty(path: string, dirty: boolean): void {
 
 let browserCounter = 0
 
-export function openBrowserTab(workspaceId: string, url: string): void {
+export function openBrowserTab(workspaceId: string, url: string, taskId?: string): void {
   const id = `browser:${++browserCounter}`
   let label: string
   try {
@@ -235,7 +277,10 @@ export function openBrowserTab(workspaceId: string, url: string): void {
   }
   set({
     ...state,
-    tabs: [...state.tabs, { id, kind: 'browser', label, url, workspaceId }],
+    tabs: [
+      ...state.tabs,
+      { id, kind: 'browser', label, url, workspaceId, taskId: contextTask(workspaceId, taskId) }
+    ],
     activeTabId: id
   })
 }
@@ -254,10 +299,15 @@ export function closeTab(id: string): void {
     void window.gris.invoke('pty:dispose', { id: tab.ptyId })
   }
   const tabs = state.tabs.filter((t) => t.id !== id)
-  // fall back within the SAME workspace, else the overview
+  // fall back within the SAME context (workspace + task), else the overview
   const workspaceId = 'workspaceId' in tab ? tab.workspaceId : undefined
   const sibling = workspaceId
-    ? [...tabs].reverse().find((t) => 'workspaceId' in t && t.workspaceId === workspaceId)
+    ? [...tabs]
+        .reverse()
+        .find(
+          (t) =>
+            'workspaceId' in t && t.workspaceId === workspaceId && taskOf(t) === taskOf(tab)
+        )
     : undefined
   set({
     ...state,

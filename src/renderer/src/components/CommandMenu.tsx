@@ -20,15 +20,18 @@ function looksLikeUrl(q: string): boolean {
  */
 export function CommandMenu({
   workspace,
+  taskId,
   onClose
 }: {
   workspace: WorkspaceRoot
+  /** the selected task context — terminals/agents launch inside it */
+  taskId?: string
   onClose: () => void
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [files, setFiles] = useState<FileHit[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
-  const activeTask = [...workspace.tasks].reverse().find((t) => t.status === 'active')
+  const activeTask = workspace.tasks.find((t) => t.id === taskId && t.status === 'active')
   const agentTargets =
     activeTask?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
 
@@ -51,8 +54,12 @@ export function CommandMenu({
   }, [query, workspace.id])
 
   async function newTerminal(repoId?: string, repoName?: string): Promise<void> {
-    const session = await window.gris.invoke('pty:openScoped', { workspaceId: workspace.id, repoId })
-    openTerminalTab(workspace.id, { ...session, repoName })
+    const session = await window.gris.invoke('pty:openScoped', {
+      workspaceId: workspace.id,
+      repoId,
+      taskId
+    })
+    openTerminalTab(workspace.id, { ...session, repoName }, taskId)
     onClose()
   }
 
@@ -65,7 +72,7 @@ export function CommandMenu({
       repoId,
       agent
     })
-    openTerminalTab(workspace.id, { ...session, repoName: repo?.name })
+    openTerminalTab(workspace.id, { ...session, repoName: repo?.name }, activeTask.id)
     onClose()
   }
 

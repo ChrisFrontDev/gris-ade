@@ -139,13 +139,16 @@ export function ReviewView({
                   <button
                     className="rounded px-1 py-0.5 font-normal normal-case text-muted-foreground hover:bg-accent hover:text-foreground"
                     title="Open this worktree in source control (stage, commit, push)"
-                    onClick={() =>
-                      openGitPanel(workspace.id, {
-                        repoId: repo.repoId,
-                        worktreeId: repo.worktreeId,
+                    onClick={() => {
+                      void window.gris.invoke('task:setActive', {
+                        workspaceId: workspace.id,
                         taskId: task.id
                       })
-                    }
+                      openGitPanel(workspace.id, {
+                        repoId: repo.repoId,
+                        worktreeId: repo.worktreeId
+                      })
+                    }}
                   >
                     ⎇
                   </button>

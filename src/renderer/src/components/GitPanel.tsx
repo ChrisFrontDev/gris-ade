@@ -11,7 +11,7 @@ import type {
 } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
-import { openDiffTab, openTerminalTab, setGitScope, useUi } from '../uiStore'
+import { openDiffTab, openTerminalTab, useUi } from '../uiStore'
 import { PanelSwitch } from './PanelSwitch'
 
 const LOG_PAGE = 30
@@ -41,9 +41,9 @@ const SYNC_GUIDANCE: Record<Extract<SyncResult, { ok: false }>['code'], string> 
 }
 
 /**
- * Orca-style source-control sidebar showing EVERY repo of the selected
- * scope as its own group — the workspace's primary checkouts, or one
- * task's worktrees. Per the PRD, nothing is ever aggregated across repos:
+ * Orca-style source-control sidebar that FOLLOWS the working context: the
+ * selected task's worktrees, or the workspace's primary checkouts when no
+ * task is selected. Per the PRD, nothing is ever aggregated across repos:
  * each group owns its commit box, sync buttons and history.
  */
 export function GitPanel({
@@ -54,27 +54,23 @@ export function GitPanel({
   state: AppState
 }): React.JSX.Element {
   const ui = useUi()
-  const activeTasks = workspace.tasks.filter((t) => t.status === 'active')
-  const storedScope = ui.gitScopes[workspace.id] ?? 'workspace'
-  // a stale task id (cleaned up) falls back to the workspace scope
-  const scope = storedScope === 'workspace' || activeTasks.some((t) => t.id === storedScope)
-    ? storedScope
-    : 'workspace'
+  const activeTask = workspace.tasks.find(
+    (t) => t.id === state.activeTaskId && t.status === 'active'
+  )
+  const scope = activeTask?.id ?? 'workspace'
   const focus = ui.gitFocus[workspace.id]
 
   const checkouts = useMemo<Checkout[]>(() => {
-    if (scope === 'workspace') {
+    if (!activeTask) {
       return workspace.repos.map((r) => ({ repoId: r.id, repoName: r.name }))
     }
-    const task = activeTasks.find((t) => t.id === scope)
-    if (!task) return []
-    return task.worktrees
+    return activeTask.worktrees
       .filter((wt) => wt.setupState === 'ready')
       .map((wt) => ({
         repoId: wt.repoId,
         repoName: workspace.repos.find((r) => r.id === wt.repoId)?.name ?? wt.repoId,
         worktreeId: wt.id,
-        taskId: task.id,
+        taskId: activeTask.id,
         branch: wt.branch
       }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,20 +156,18 @@ export function GitPanel({
         </div>
       </div>
 
-      {/* scope picker: primary checkouts or one task's worktrees */}
+      {/* context label — the panel follows the sidebar's task selection */}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2">
-        <select
-          className="min-w-0 flex-1 truncate rounded-md border border-input bg-background/60 px-1.5 py-1 font-mono text-[11px]"
-          value={scope}
-          onChange={(e) => setGitScope(workspace.id, e.target.value)}
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-[11px]"
+          title={
+            activeTask
+              ? `working context: task ${activeTask.slug} — select a task or 'primary' in the left sidebar to change it`
+              : "working context: the repos' primary checkouts — select a task in the left sidebar to change it"
+          }
         >
-          <option value="workspace">workspace · primary checkouts</option>
-          {activeTasks.map((t) => (
-            <option key={t.id} value={t.id}>
-              task · {t.slug}
-            </option>
-          ))}
-        </select>
+          {activeTask ? `task · ${activeTask.slug}` : 'primary checkouts'}
+        </span>
         {totals.changed > 0 && (
           <span className="shrink-0 font-mono text-[10px] text-amber-500" title="changed files across repos">
             {totals.changed}Δ
@@ -207,7 +201,7 @@ export function GitPanel({
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {checkouts.length === 0 ? (
           <p className="p-2 text-xs text-muted-foreground">
-            {scope === 'workspace'
+            {!activeTask
               ? 'Register a repository in this workspace to use source control.'
               : 'This task has no ready worktrees.'}
           </p>
@@ -345,7 +339,7 @@ function RepoGroup({
       repoId: checkout.repoId,
       taskId: checkout.taskId
     })
-    openTerminalTab(workspace.id, { ...session, repoName: checkout.repoName })
+    openTerminalTab(workspace.id, { ...session, repoName: checkout.repoName }, checkout.taskId)
   }
 
   function showFile(path: string, staged: boolean): void {
@@ -357,7 +351,8 @@ function RepoGroup({
         path,
         source: { kind: 'working', staged }
       },
-      checkout.repoName
+      checkout.repoName,
+      checkout.taskId
     )
   }
 
@@ -370,7 +365,8 @@ function RepoGroup({
         path,
         source: { kind: 'commit', sha }
       },
-      checkout.repoName
+      checkout.repoName,
+      checkout.taskId
     )
   }
 

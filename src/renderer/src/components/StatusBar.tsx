@@ -10,7 +10,9 @@ export function StatusBar({
   state: AppState
 }): React.JSX.Element {
   const ui = useUi()
-  const activeTask = [...workspace.tasks].reverse().find((t) => t.status === 'active')
+  const activeTask = workspace.tasks.find(
+    (t) => t.id === state.activeTaskId && t.status === 'active'
+  )
   const outcomes = Object.values(state.testStatus)
   const passed = outcomes.filter((o) => o === 'passed').length
   const failed = outcomes.filter((o) => o === 'failed').length
