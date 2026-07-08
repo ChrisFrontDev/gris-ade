@@ -138,9 +138,11 @@ export interface Actions {
     res: { results: Array<{ name: string; path: string; relPath: string }> }
   }
 
-  /** Changed files for every ready worktree of a task, grouped per repo. */
+  /** Changed files for every ready worktree of a task, grouped per repo.
+   *  baseOverrides (worktreeId → ref) compares against a different ref
+   *  without changing the worktree's recorded base. */
   'diff:task': {
-    req: { workspaceId: string; taskId: string }
+    req: { workspaceId: string; taskId: string; baseOverrides?: Record<string, string> }
     res: {
       repos: Array<{
         repoId: string
@@ -157,7 +159,13 @@ export interface Actions {
   }
   /** Before/after contents of one file for the Monaco diff editor. */
   'diff:file': {
-    req: { workspaceId: string; taskId: string; worktreeId: string; path: string }
+    req: {
+      workspaceId: string
+      taskId: string
+      worktreeId: string
+      path: string
+      baseRef?: string
+    }
     res: { before: string; after: string; binary: boolean }
   }
 

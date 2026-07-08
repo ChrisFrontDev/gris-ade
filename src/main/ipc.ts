@@ -15,6 +15,7 @@ import { approveAndRun, listBlockedOps } from './agents/approvals'
 import { spawnAgent } from './agents/spawn'
 import { resolveTargets, runScoped } from './commands/runner'
 import { fileVersions, listChangedFiles } from './git/diff'
+import { runGit } from './git/exec'
 import { excludeWorktreesDir } from './tasks/effectiveRoot'
 import {
   cleanupPlan,
@@ -153,7 +154,7 @@ export function registerIpcHandlers(): void {
     return searchFiles(workspace, query).then((results) => ({ results }))
   })
 
-  handle('diff:task', async ({ workspaceId, taskId }) => {
+  handle('diff:task', async ({ workspaceId, taskId, baseOverrides }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
     const task = workspace.tasks.find((t) => t.id === taskId)
@@ -163,13 +164,22 @@ export function registerIpcHandlers(): void {
     const settled = await Promise.allSettled(
       ready.map(async (wt) => {
         const repo = workspace.repos.find((r) => r.id === wt.repoId)
+        // precedence: explicit view override → the worktree's own base ref →
+        // repo default (covers records persisted before baseRef existed)
+        const base = baseOverrides?.[wt.id] ?? wt.baseRef ?? repo?.baseBranch ?? 'main'
+        if (baseOverrides?.[wt.id]) {
+          const check = await runGit(wt.path, ['rev-parse', '--verify', `${base}^{commit}`], {
+            allowFail: true
+          })
+          if (check.code !== 0) {
+            throw new Error(`Unknown ref '${base}' in ${repo?.name ?? wt.repoId}`)
+          }
+        }
         return {
           repoId: wt.repoId,
           repoName: repo?.name ?? wt.repoId,
           worktreeId: wt.id,
-          // the worktree's own base ref wins; repo default covers records
-          // persisted before baseRef existed
-          files: await listChangedFiles(wt.path, wt.baseRef ?? repo?.baseBranch ?? 'main')
+          files: await listChangedFiles(wt.path, base)
         }
       })
     )
@@ -177,13 +187,14 @@ export function registerIpcHandlers(): void {
       repos: settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []))
     }
   })
-  handle('diff:file', async ({ workspaceId, taskId, worktreeId, path }) => {
+  handle('diff:file', async ({ workspaceId, taskId, worktreeId, path, baseRef }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     const task = workspace?.tasks.find((t) => t.id === taskId)
     const worktree = task?.worktrees.find((wt) => wt.id === worktreeId)
     if (!workspace || !task || !worktree) throw new Error('Unknown diff target')
     const repo = workspace.repos.find((r) => r.id === worktree.repoId)
-    return fileVersions(worktree.path, worktree.baseRef ?? repo?.baseBranch ?? 'main', path)
+    const base = baseRef ?? worktree.baseRef ?? repo?.baseBranch ?? 'main'
+    return fileVersions(worktree.path, base, path)
   })
 
   handle('pty:create', (req) => createPty(req))

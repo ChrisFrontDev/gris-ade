@@ -42,17 +42,28 @@ export function ReviewView({
   const [repos, setRepos] = useState<RepoDiff[] | null>(null)
   const [showGenerated, setShowGenerated] = useState(false)
   const [selected, setSelected] = useState<Selected | null>(null)
+  /** view-only comparison overrides: worktreeId → ref. Never mutates the task. */
+  const [baseOverrides, setBaseOverrides] = useState<Record<string, string>>({})
+  const [editingBase, setEditingBase] = useState<{ worktreeId: string; value: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
-    const result = await window.gris.invoke('diff:task', {
-      workspaceId: workspace.id,
-      taskId: task.id
-    })
-    setRepos(result.repos)
-  }, [workspace.id, task.id])
+    try {
+      const result = await window.gris.invoke('diff:task', {
+        workspaceId: workspace.id,
+        taskId: task.id,
+        baseOverrides
+      })
+      setRepos(result.repos)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [workspace.id, task.id, baseOverrides])
 
   useEffect(() => {
     void refresh()
+    setSelected(null)
   }, [refresh])
 
   async function select(worktreeId: string, path: string): Promise<void> {
@@ -60,7 +71,8 @@ export function ReviewView({
       workspaceId: workspace.id,
       taskId: task.id,
       worktreeId,
-      path
+      path,
+      baseRef: baseOverrides[worktreeId]
     })
     setSelected({ worktreeId, path, ...versions })
   }
@@ -98,12 +110,23 @@ export function ReviewView({
 
       <div className="flex min-h-0 flex-1">
         <aside className="w-72 shrink-0 overflow-y-auto border-r border-border p-3">
+          {error && (
+            <p className="mb-2 rounded bg-destructive/10 p-2 text-xs text-destructive">{error}</p>
+          )}
           {!visibleRepos ? (
             <p className="text-xs text-muted-foreground">Collecting diffs…</p>
           ) : visibleRepos.every((r) => r.files.length === 0) ? (
             <p className="text-xs text-muted-foreground">No changes in this task yet.</p>
           ) : (
-            visibleRepos.map((repo) => (
+            visibleRepos.map((repo) => {
+              const worktree = task.worktrees.find((wt) => wt.id === repo.worktreeId)
+              const recordedBase =
+                worktree?.baseRef ??
+                workspace.repos.find((r) => r.id === repo.repoId)?.baseBranch ??
+                'main'
+              const override = baseOverrides[repo.worktreeId]
+              const baseRef = override ?? recordedBase
+              return (
               <div key={repo.repoId} className="mb-4">
                 <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
                   {repo.repoName}
@@ -112,6 +135,52 @@ export function ReviewView({
                     {repo.files.reduce((n, f) => n + f.additions, 0)} −
                     {repo.files.reduce((n, f) => n + f.deletions, 0)}
                   </span>
+                  {editingBase?.worktreeId === repo.worktreeId ? (
+                    <input
+                      autoFocus
+                      className="ml-auto w-28 rounded border border-input bg-background/60 px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case"
+                      value={editingBase.value}
+                      placeholder={recordedBase}
+                      onChange={(e) =>
+                        setEditingBase({ worktreeId: repo.worktreeId, value: e.target.value })
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const value = editingBase.value.trim()
+                          setBaseOverrides((prev) => {
+                            const next = { ...prev }
+                            if (value === '' || value === recordedBase) delete next[repo.worktreeId]
+                            else next[repo.worktreeId] = value
+                            return next
+                          })
+                          setEditingBase(null)
+                        }
+                        if (e.key === 'Escape') setEditingBase(null)
+                      }}
+                      onBlur={() => setEditingBase(null)}
+                    />
+                  ) : (
+                    <button
+                      className={cn(
+                        'ml-auto rounded px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case',
+                        override
+                          ? 'bg-primary/20 text-primary'
+                          : 'bg-accent text-muted-foreground hover:text-foreground'
+                      )}
+                      title={
+                        (override
+                          ? `comparing against '${override}' (view override — task base is '${recordedBase}')`
+                          : `changes compared against merge-base(${baseRef}, HEAD)`) +
+                        '\nclick to compare against another ref'
+                      }
+                      onClick={() =>
+                        setEditingBase({ worktreeId: repo.worktreeId, value: baseRef })
+                      }
+                    >
+                      vs {baseRef}
+                      {override && ' *'}
+                    </button>
+                  )}
                 </h3>
                 <ul>
                   {repo.files.map((file) => (
@@ -147,7 +216,8 @@ export function ReviewView({
                   ))}
                 </ul>
               </div>
-            ))
+              )
+            })
           )}
         </aside>
 

@@ -178,7 +178,16 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                       }}
                     />
                   ) : (
-                    <span className="font-mono text-muted-foreground">{worktree.branch}</span>
+                    <span className="font-mono text-muted-foreground">
+                      {worktree.branch}
+                      <span
+                        className="text-muted-foreground/60"
+                        title="base ref — reviews diff against merge-base(base, HEAD)"
+                      >
+                        {' '}
+                        ← {worktree.baseRef ?? repo?.baseBranch ?? 'main'}
+                      </span>
+                    </span>
                   )}
                   {worktree.origin === 'created' && worktree.setupState === 'ready' && !renaming && (
                     <button
