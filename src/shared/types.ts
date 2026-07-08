@@ -90,6 +90,8 @@ export interface TaskRecord {
   /** root repo's task worktree when the root repo is in scope, else the workspace root path */
   effectiveRootPath: string
   createdAt: string
+  /** wall-clock ms to create/attach every worktree — the PRD setup-time metric */
+  setupDurationMs?: number
   status: 'active' | 'archived' | 'cleaned'
 }
 

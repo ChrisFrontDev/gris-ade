@@ -116,6 +116,12 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
               <p className="font-mono text-xs text-muted-foreground">
                 {workspace.worktreesDir}/{task.slug}/ · effective root:{' '}
                 {task.effectiveRootPath === workspace.path ? 'workspace root' : 'root task worktree'}
+                {task.setupDurationMs !== undefined && (
+                  <span title="linked worktree set creation time (PRD setup-time metric)">
+                    {' '}
+                    · set up in {(task.setupDurationMs / 1000).toFixed(1)}s
+                  </span>
+                )}
               </p>
             </div>
             <div className="flex gap-2">

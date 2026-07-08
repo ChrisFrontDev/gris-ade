@@ -106,6 +106,7 @@ export async function createTask(
     draft.workspaces.find((w) => w.id === workspaceId)?.tasks.push(task)
   })
 
+  const setupStarted = Date.now()
   await Promise.allSettled(
     specs.map((spec) => {
       const worktree = task.worktrees.find((wt) => wt.repoId === spec.repoId)!
@@ -116,7 +117,10 @@ export async function createTask(
   update((draft) => {
     const ws = draft.workspaces.find((w) => w.id === workspaceId)
     const t = ws?.tasks.find((x) => x.id === task.id)
-    if (ws && t) t.effectiveRootPath = computeEffectiveRoot(ws, t)
+    if (ws && t) {
+      t.effectiveRootPath = computeEffectiveRoot(ws, t)
+      t.setupDurationMs = Date.now() - setupStarted
+    }
   })
   await generateAgentFiles(workspaceId, task.id)
   await refreshGitStatus(workspaceId)
