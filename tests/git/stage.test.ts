@@ -86,13 +86,16 @@ describe('stage / unstage / commit', () => {
     expect((await getRepoStatus('r', repo)).dirty).toBe(false)
   })
 
-  it('discard deletes a collapsed untracked directory entry (dir/)', async () => {
-    // git status reports an all-untracked directory as one "dir/" entry
+  it('status lists all-untracked directories per file; discard still accepts dir/ pathspecs', async () => {
     await mkdir(join(repo, '.claude'))
     await writeFile(join(repo, '.claude', 'settings.json'), '{}\n')
     await writeFile(join(repo, '.claude', 'nested.md'), '# x\n')
-    expect((await getRepoStatus('r', repo)).untracked).toContain('.claude/')
+    // --untracked-files=all: individual files, never a collapsed "dir/" row
+    const status = await getRepoStatus('r', repo)
+    expect(status.untracked).toContain('.claude/settings.json')
+    expect(status.untracked).toContain('.claude/nested.md')
 
+    // the git layer still handles a directory pathspec (callers may batch)
     await discardPaths(repo, ['.claude/'])
     expect(existsSync(join(repo, '.claude'))).toBe(false)
     expect((await getRepoStatus('r', repo)).dirty).toBe(false)

@@ -80,6 +80,8 @@ export function parsePorcelainV2(repoId: string, output: string): RepoGitStatus 
 }
 
 export async function getRepoStatus(repoId: string, repoDir: string): Promise<RepoGitStatus> {
-  const res = await runGit(repoDir, ['status', '--porcelain=v2', '--branch'])
+  // --untracked-files=all: never collapse an all-untracked directory into
+  // one "dir/" entry — the panel always shows individual files
+  const res = await runGit(repoDir, ['status', '--porcelain=v2', '--branch', '--untracked-files=all'])
   return parsePorcelainV2(repoId, res.stdout)
 }

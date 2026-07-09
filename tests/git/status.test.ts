@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getRepoStatus, parsePorcelainV2 } from '../../src/main/git/status'
@@ -103,5 +103,18 @@ describe('getRepoStatus against a real repo', () => {
 
     await git(repo, 'checkout', '--detach')
     expect((await getRepoStatus('r', repo)).detached).toBe(true)
+  })
+
+  it('lists files inside an all-untracked directory individually (never dir/)', async () => {
+    const repo = join(fixture.root, 'svc-api')
+    await git(repo, 'checkout', 'main')
+    await mkdir(join(repo, '.claude'))
+    await writeFile(join(repo, '.claude', 'settings.json'), '{}\n')
+    await writeFile(join(repo, '.claude', 'hooks.md'), '# hooks\n')
+
+    const status = await getRepoStatus('r', repo)
+    expect(status.untracked).toContain('.claude/settings.json')
+    expect(status.untracked).toContain('.claude/hooks.md')
+    expect(status.untracked.every((p) => !p.endsWith('/'))).toBe(true)
   })
 })
