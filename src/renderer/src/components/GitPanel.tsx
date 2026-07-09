@@ -522,6 +522,11 @@ function RepoGroup({
               onUnstage={(paths) =>
                 void run(() => window.gris.invoke('git:unstage', { ...target, paths }))
               }
+              onDiscard={(paths, verb) => {
+                const what = paths.length === 1 ? paths[0] : `${paths.length} files`
+                if (!window.confirm(`${verb} ${what}? This cannot be undone.`)) return
+                void run(() => window.gris.invoke('git:discard', { ...target, paths }))
+              }}
               onCommit={() =>
                 void run(async () => {
                   const { sha } = await window.gris.invoke('git:commit', {
@@ -594,22 +599,25 @@ function SyncButton({
   )
 }
 
+interface RowAction {
+  label: string
+  title: string
+  danger?: boolean
+  onClick: () => void
+}
+
 function FileRow({
   path,
   mark,
   markClass,
-  action,
-  actionTitle,
-  onSelect,
-  onAction
+  actions,
+  onSelect
 }: {
   path: string
   mark: string
   markClass: string
-  action: string
-  actionTitle: string
+  actions: RowAction[]
   onSelect: () => void
-  onAction: () => void
 }): React.JSX.Element {
   return (
     <li className="group flex items-center">
@@ -621,13 +629,21 @@ function FileRow({
         <span className={cn('mr-1.5 inline-block w-3 text-center', markClass)}>{mark}</span>
         {path}
       </button>
-      <button
-        className="shrink-0 rounded px-1.5 py-0.5 text-xs text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
-        title={actionTitle}
-        onClick={onAction}
-      >
-        {action}
-      </button>
+      {actions.map((a) => (
+        <button
+          key={a.label}
+          className={cn(
+            'shrink-0 rounded px-1.5 py-0.5 text-xs opacity-0 hover:bg-accent group-hover:opacity-100',
+            a.danger
+              ? 'text-muted-foreground hover:text-destructive'
+              : 'text-muted-foreground hover:text-foreground'
+          )}
+          title={a.title}
+          onClick={a.onClick}
+        >
+          {a.label}
+        </button>
+      ))}
     </li>
   )
 }
@@ -642,6 +658,7 @@ function ChangesBody({
   onAmend,
   onStage,
   onUnstage,
+  onDiscard,
   onCommit,
   onSelect
 }: {
@@ -654,6 +671,8 @@ function ChangesBody({
   onAmend: (v: boolean) => void
   onStage: (paths: string[]) => void
   onUnstage: (paths: string[]) => void
+  /** verb is the confirmation wording: 'Discard changes to' / 'Delete' */
+  onDiscard: (paths: string[], verb: string) => void
   onCommit: () => void
   onSelect: (path: string, staged: boolean) => void
 }): React.JSX.Element {
@@ -711,8 +730,7 @@ function ChangesBody({
         <FileGroup
           title="Staged"
           count={status.staged.length}
-          actionLabel="unstage all"
-          onGroupAction={() => onUnstage(status.staged)}
+          actions={[{ label: 'unstage all', onClick: () => onUnstage(status.staged) }]}
         >
           {status.staged.map((path) => (
             <FileRow
@@ -720,10 +738,16 @@ function ChangesBody({
               path={path}
               mark="S"
               markClass="text-emerald-500"
-              action="−"
-              actionTitle="unstage"
+              actions={[
+                { label: '−', title: 'unstage', onClick: () => onUnstage([path]) },
+                {
+                  label: '↩',
+                  title: 'discard — restore this file to HEAD (cannot be undone)',
+                  danger: true,
+                  onClick: () => onDiscard([path], 'Discard changes to')
+                }
+              ]}
               onSelect={() => onSelect(path, true)}
-              onAction={() => onUnstage([path])}
             />
           ))}
         </FileGroup>
@@ -733,8 +757,14 @@ function ChangesBody({
         <FileGroup
           title="Changes"
           count={status.unstaged.length}
-          actionLabel="stage all"
-          onGroupAction={() => onStage(status.unstaged)}
+          actions={[
+            { label: 'stage all', onClick: () => onStage(status.unstaged) },
+            {
+              label: 'discard all',
+              danger: true,
+              onClick: () => onDiscard(status.unstaged, 'Discard changes to')
+            }
+          ]}
         >
           {status.unstaged.map((path) => (
             <FileRow
@@ -742,10 +772,16 @@ function ChangesBody({
               path={path}
               mark={status.conflicted.includes(path) ? '!' : 'M'}
               markClass={status.conflicted.includes(path) ? 'text-destructive' : 'text-amber-500'}
-              action="+"
-              actionTitle="stage"
+              actions={[
+                { label: '+', title: 'stage', onClick: () => onStage([path]) },
+                {
+                  label: '↩',
+                  title: 'discard — restore this file to HEAD (cannot be undone)',
+                  danger: true,
+                  onClick: () => onDiscard([path], 'Discard changes to')
+                }
+              ]}
               onSelect={() => onSelect(path, false)}
-              onAction={() => onStage([path])}
             />
           ))}
         </FileGroup>
@@ -755,8 +791,14 @@ function ChangesBody({
         <FileGroup
           title="Untracked files"
           count={status.untracked.length}
-          actionLabel="stage all"
-          onGroupAction={() => onStage(status.untracked)}
+          actions={[
+            { label: 'stage all', onClick: () => onStage(status.untracked) },
+            {
+              label: 'delete all',
+              danger: true,
+              onClick: () => onDiscard(status.untracked, 'Delete')
+            }
+          ]}
         >
           {status.untracked.map((path) => (
             <FileRow
@@ -764,10 +806,16 @@ function ChangesBody({
               path={path}
               mark="U"
               markClass="text-emerald-500"
-              action="+"
-              actionTitle="stage"
+              actions={[
+                { label: '+', title: 'stage', onClick: () => onStage([path]) },
+                {
+                  label: '↩',
+                  title: 'delete this untracked file (cannot be undone)',
+                  danger: true,
+                  onClick: () => onDiscard([path], 'Delete')
+                }
+              ]}
               onSelect={() => onSelect(path, false)}
-              onAction={() => onStage([path])}
             />
           ))}
         </FileGroup>
@@ -779,26 +827,32 @@ function ChangesBody({
 function FileGroup({
   title,
   count,
-  actionLabel,
-  onGroupAction,
+  actions,
   children
 }: {
   title: string
   count: number
-  actionLabel: string
-  onGroupAction: () => void
+  actions: Array<{ label: string; danger?: boolean; onClick: () => void }>
   children: React.ReactNode
 }): React.JSX.Element {
   return (
     <div className="mb-2">
       <h3 className="mb-0.5 flex items-center gap-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         {title} <span className="font-normal">{count}</span>
-        <button
-          className="ml-auto font-normal normal-case hover:text-foreground"
-          onClick={onGroupAction}
-        >
-          {actionLabel}
-        </button>
+        <span className="ml-auto flex items-center gap-2">
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              className={cn(
+                'font-normal normal-case',
+                a.danger ? 'hover:text-destructive' : 'hover:text-foreground'
+              )}
+              onClick={a.onClick}
+            >
+              {a.label}
+            </button>
+          ))}
+        </span>
       </h3>
       <ul>{children}</ul>
     </div>

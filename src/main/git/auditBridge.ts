@@ -21,6 +21,7 @@ const AUDITED = new Set([
   'checkout',
   'branch',
   'reset',
+  'restore',
   'revert'
 ])
 

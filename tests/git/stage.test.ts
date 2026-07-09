@@ -1,8 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { commit, stagePaths, unstagePaths } from '../../src/main/git/stage'
+import { commit, discardPaths, stagePaths, unstagePaths } from '../../src/main/git/stage'
 import { getRepoStatus } from '../../src/main/git/status'
 import { git, makeRepo } from '../fixtures/makeFixture'
 
@@ -52,6 +53,37 @@ describe('stage / unstage / commit', () => {
     expect(sha).not.toBe(before)
     expect((await git(repo, 'log', '-1', '--format=%s')).trim()).toBe('add a.ts (amended)')
     expect((await git(repo, 'rev-list', '--count', 'HEAD')).trim()).toBe('2')
+  })
+
+  it('discard restores a modified tracked file (even when partially staged)', async () => {
+    const original = await readFile(join(repo, 'a.ts'), 'utf8')
+    await writeFile(join(repo, 'a.ts'), 'export const changed = true\n')
+    await stagePaths(repo, ['a.ts'])
+    await writeFile(join(repo, 'a.ts'), 'export const changedAgain = true\n')
+
+    await discardPaths(repo, ['a.ts'])
+    expect(await readFile(join(repo, 'a.ts'), 'utf8')).toBe(original)
+    expect((await getRepoStatus('r', repo)).dirty).toBe(false)
+  })
+
+  it('discard restores a file deleted from the working tree', async () => {
+    await rm(join(repo, 'a.ts'))
+    expect((await getRepoStatus('r', repo)).unstaged).toEqual(['a.ts'])
+
+    await discardPaths(repo, ['a.ts'])
+    expect(existsSync(join(repo, 'a.ts'))).toBe(true)
+    expect((await getRepoStatus('r', repo)).dirty).toBe(false)
+  })
+
+  it('discard deletes untracked and newly-staged files', async () => {
+    await writeFile(join(repo, 'untracked.ts'), 'export {}\n')
+    await writeFile(join(repo, 'added.ts'), 'export {}\n')
+    await stagePaths(repo, ['added.ts'])
+
+    await discardPaths(repo, ['untracked.ts', 'added.ts'])
+    expect(existsSync(join(repo, 'untracked.ts'))).toBe(false)
+    expect(existsSync(join(repo, 'added.ts'))).toBe(false)
+    expect((await getRepoStatus('r', repo)).dirty).toBe(false)
   })
 
   it('unstages on an unborn HEAD via rm --cached', async () => {

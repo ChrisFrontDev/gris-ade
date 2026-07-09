@@ -20,7 +20,7 @@ import { fileDiffVersions, fileVersions, listChangedFiles } from './git/diff'
 import { runGit } from './git/exec'
 import { commitFileVersions, commitFiles, listCommits } from './git/log'
 import { resolveCheckout } from './git/scope'
-import { commit, stagePaths, unstagePaths } from './git/stage'
+import { commit, discardPaths, stagePaths, unstagePaths } from './git/stage'
 import { getRepoStatus } from './git/status'
 import { fetchRemote, pullRemote, pushRemote, remoteInfo } from './git/sync'
 import { refreshGitStatus } from './workspace/registry'
@@ -236,6 +236,11 @@ export function registerIpcHandlers(): void {
   handle('git:unstage', async ({ paths, ...target }) => {
     const { dir } = resolveCheckout(target)
     await unstagePaths(dir, paths)
+    await refreshGitStatus(target.workspaceId)
+  })
+  handle('git:discard', async ({ paths, ...target }) => {
+    const { dir } = resolveCheckout(target)
+    await discardPaths(dir, paths)
     await refreshGitStatus(target.workspaceId)
   })
   handle('git:commit', async ({ message, amend, ...target }) => {

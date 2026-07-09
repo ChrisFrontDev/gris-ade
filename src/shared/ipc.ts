@@ -183,6 +183,9 @@ export interface Actions {
   'git:status': { req: GitTarget; res: { status: RepoGitStatus; remote: string | null } }
   'git:stage': { req: GitTarget & { paths: string[] }; res: void }
   'git:unstage': { req: GitTarget & { paths: string[] }; res: void }
+  /** DESTRUCTIVE: restore tracked paths to HEAD, delete untracked/added ones.
+   *  The renderer confirms with the user before invoking. */
+  'git:discard': { req: GitTarget & { paths: string[] }; res: void }
   'git:commit': { req: GitTarget & { message: string; amend?: boolean }; res: { sha: string } }
   'git:branches': { req: GitTarget; res: { branches: GitBranchEntry[] } }
   'git:createBranch': {

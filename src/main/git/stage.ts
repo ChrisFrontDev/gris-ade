@@ -1,10 +1,12 @@
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { runGit, withRepoLock } from './exec'
 
 /**
- * File-level staging and commit. Paths are always passed after `--` so a
- * filename can never be parsed as a flag or ref. Commit runs under the
- * per-repo lock: the index is per-worktree, but the commit itself writes
- * refs in the shared .git directory.
+ * File-level staging, discard and commit. Paths are always passed after
+ * `--` so a filename can never be parsed as a flag or ref. Commit runs
+ * under the per-repo lock: the index is per-worktree, but the commit
+ * itself writes refs in the shared .git directory.
  */
 
 async function hasHead(dir: string): Promise<boolean> {
@@ -24,6 +26,35 @@ export async function unstagePaths(dir: string, paths: string[]): Promise<void> 
   } else {
     // unborn HEAD: nothing to restore from — drop the paths from the index
     await runGit(dir, ['rm', '--cached', '-r', '--', ...paths])
+  }
+}
+
+/**
+ * Destructively throw away changes: paths known to HEAD are restored
+ * (index + worktree); paths only in the index (newly added) are unstaged
+ * and deleted; untracked paths are deleted. The caller owns confirmation.
+ */
+export async function discardPaths(dir: string, paths: string[]): Promise<void> {
+  if (paths.length === 0) return
+  const headRes = await runGit(dir, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...paths], {
+    allowFail: true // unborn HEAD → nothing is in HEAD
+  })
+  const inHead = new Set(headRes.code === 0 ? headRes.stdout.split('\0').filter(Boolean) : [])
+  const indexRes = await runGit(dir, ['ls-files', '-z', '--', ...paths])
+  const inIndex = new Set(indexRes.stdout.split('\0').filter(Boolean))
+
+  const restore = paths.filter((p) => inHead.has(p))
+  const added = paths.filter((p) => !inHead.has(p) && inIndex.has(p))
+  const untracked = paths.filter((p) => !inHead.has(p) && !inIndex.has(p))
+
+  if (restore.length > 0) {
+    await runGit(dir, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...restore])
+  }
+  if (added.length > 0) {
+    await runGit(dir, ['rm', '-f', '--cached', '-r', '--', ...added])
+  }
+  for (const path of [...added, ...untracked]) {
+    await rm(join(dir, path), { force: true })
   }
 }
 
