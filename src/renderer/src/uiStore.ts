@@ -67,13 +67,80 @@ interface UiState {
   rightPanel: 'files' | 'git'
   /** per-workspace repo group to highlight/expand when the panel opens */
   gitFocus: Record<string, { repoId: string; worktreeId?: string }>
+  layout: LayoutState
+}
+
+/** Panel sizing/visibility — the one piece of UI state persisted across
+ *  reloads (localStorage; it is presentation, not app data). */
+export interface LayoutState {
+  leftWidth: number
+  rightWidth: number
+  leftCollapsed: boolean
+  rightCollapsed: boolean
+}
+
+export const PANEL_LIMITS = {
+  left: { min: 180, max: 480, initial: 256 },
+  right: { min: 220, max: 600, initial: 320 }
+} as const
+
+const LAYOUT_KEY = 'gris.layout.v1'
+
+const clamp = (v: number, side: 'left' | 'right'): number =>
+  Math.round(Math.min(PANEL_LIMITS[side].max, Math.max(PANEL_LIMITS[side].min, v)))
+
+function loadLayout(): LayoutState {
+  const fallback: LayoutState = {
+    leftWidth: PANEL_LIMITS.left.initial,
+    rightWidth: PANEL_LIMITS.right.initial,
+    leftCollapsed: false,
+    rightCollapsed: false
+  }
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<LayoutState>
+    return {
+      leftWidth: clamp(Number(parsed.leftWidth) || fallback.leftWidth, 'left'),
+      rightWidth: clamp(Number(parsed.rightWidth) || fallback.rightWidth, 'right'),
+      leftCollapsed: !!parsed.leftCollapsed,
+      rightCollapsed: !!parsed.rightCollapsed
+    }
+  } catch {
+    return fallback
+  }
+}
+
+function saveLayout(layout: LayoutState): void {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+  } catch {
+    // storage full/unavailable — layout just won't survive the reload
+  }
 }
 
 let state: UiState = {
   tabs: [{ id: 'overview', kind: 'overview', label: 'overview' }],
   activeTabId: 'overview',
   rightPanel: 'files',
-  gitFocus: {}
+  gitFocus: {},
+  layout: loadLayout()
+}
+
+export function setPanelWidth(side: 'left' | 'right', width: number): void {
+  const layout = {
+    ...state.layout,
+    [side === 'left' ? 'leftWidth' : 'rightWidth']: clamp(width, side)
+  }
+  saveLayout(layout)
+  set({ ...state, layout })
+}
+
+export function togglePanel(side: 'left' | 'right'): void {
+  const key = side === 'left' ? 'leftCollapsed' : 'rightCollapsed'
+  const layout = { ...state.layout, [key]: !state.layout[key] }
+  saveLayout(layout)
+  set({ ...state, layout })
 }
 
 /** The working context (workspace + task), mirrored from AppState by App.
@@ -137,8 +204,16 @@ export function openReviewTab(workspaceId: string, taskId: string, label: string
   }
 }
 
+/** Selecting a panel implies wanting to SEE it — un-collapse if needed. */
+function revealedRightLayout(): LayoutState {
+  if (!state.layout.rightCollapsed) return state.layout
+  const layout = { ...state.layout, rightCollapsed: false }
+  saveLayout(layout)
+  return layout
+}
+
 export function setRightPanel(mode: 'files' | 'git'): void {
-  set({ ...state, rightPanel: mode })
+  set({ ...state, rightPanel: mode, layout: revealedRightLayout() })
 }
 
 /** Show the git panel (it follows the active task context); a target focuses a repo group. */
@@ -149,6 +224,7 @@ export function openGitPanel(
   set({
     ...state,
     rightPanel: 'git',
+    layout: revealedRightLayout(),
     gitFocus: target
       ? {
           ...state.gitFocus,

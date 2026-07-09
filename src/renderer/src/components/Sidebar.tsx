@@ -37,7 +37,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r border-border bg-panel/60">
+    <aside className="flex w-full flex-col border-r border-border bg-panel/60">
       {/* traffic-light row */}
       <div
         className="flex h-11 shrink-0 items-center pl-20 pr-3"

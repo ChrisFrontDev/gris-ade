@@ -1,5 +1,6 @@
 import type { AppState, WorkspaceRoot } from '@shared/types'
-import { useUi } from '../uiStore'
+import { cn } from '@/lib/utils'
+import { togglePanel, useUi } from '../uiStore'
 
 /** Dense bottom status bar: workspace · task · tests · terminals. */
 export function StatusBar({
@@ -21,6 +22,28 @@ export function StatusBar({
 
   return (
     <footer className="flex h-6 shrink-0 items-center gap-4 border-t border-border bg-panel/80 px-3 font-mono text-[11px] text-muted-foreground">
+      <span className="flex items-center gap-1">
+        <button
+          className={cn(
+            'rounded px-1 hover:bg-accent hover:text-foreground',
+            !ui.layout.leftCollapsed && 'text-foreground/80'
+          )}
+          title="Toggle sidebar (⌘B)"
+          onClick={() => togglePanel('left')}
+        >
+          ◧
+        </button>
+        <button
+          className={cn(
+            'rounded px-1 hover:bg-accent hover:text-foreground',
+            !ui.layout.rightCollapsed && 'text-foreground/80'
+          )}
+          title="Toggle files/git panel (⌘⌥B)"
+          onClick={() => togglePanel('right')}
+        >
+          ◨
+        </button>
+      </span>
       <span className="truncate" title={workspace.path}>
         {workspace.name}
       </span>

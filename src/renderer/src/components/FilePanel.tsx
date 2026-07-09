@@ -154,7 +154,7 @@ export function FilePanel({
   }
 
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-l border-border bg-panel/60">
+    <aside className="flex w-full flex-col border-l border-border bg-panel/60">
       <div
         className="flex h-11 shrink-0 items-center border-b border-border px-3"
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}

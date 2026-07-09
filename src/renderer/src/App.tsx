@@ -12,12 +12,15 @@ import {
   openKanban,
   openMissionControl,
   openTerminalTab,
+  setPanelWidth,
   setRightPanel,
   syncContext,
   tabsForContext,
+  togglePanel,
   useUi,
   type Tab
 } from './uiStore'
+import { ResizeHandle } from './components/ResizeHandle'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
 import { FilePanel } from './components/FilePanel'
@@ -39,17 +42,23 @@ function TabStrip({
   contextLabel,
   tabs,
   activeTabId,
-  onOpenMenu
+  onOpenMenu,
+  trafficLightInset
 }: {
   workspace: WorkspaceRoot
   contextLabel: string
   tabs: Tab[]
   activeTabId: string
   onOpenMenu: () => void
+  /** sidebar hidden → the macOS traffic lights overlap our top-left corner */
+  trafficLightInset: boolean
 }): React.JSX.Element {
   return (
     <div
-      className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-2"
+      className={cn(
+        'flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border px-2',
+        trafficLightInset && 'pl-20'
+      )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       <span
@@ -154,6 +163,13 @@ export default function App(): React.JSX.Element {
       } else if (e.key.toLowerCase() === 'g' && e.shiftKey) {
         e.preventDefault()
         setRightPanel('git')
+      } else if (e.code === 'KeyB' && !e.shiftKey && e.altKey) {
+        // e.code, not e.key: on macOS ⌥B produces '∫'
+        e.preventDefault()
+        togglePanel('right')
+      } else if (e.code === 'KeyB' && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        togglePanel('left')
       } else if (e.key.toLowerCase() === 'k' && e.shiftKey) {
         // must be checked BEFORE the bare-k launcher or ⌘⇧K gets swallowed
         e.preventDefault()
@@ -199,7 +215,18 @@ export default function App(): React.JSX.Element {
   return (
     <div className="flex h-screen flex-col">
       <div className="flex min-h-0 flex-1">
-        <Sidebar state={state} onNewTask={() => setShowWizard(true)} />
+        {!ui.layout.leftCollapsed && (
+          <>
+            <div className="flex shrink-0" style={{ width: ui.layout.leftWidth }}>
+              <Sidebar state={state} onNewTask={() => setShowWizard(true)} />
+            </div>
+            <ResizeHandle
+              edge="right"
+              width={ui.layout.leftWidth}
+              onResize={(w) => setPanelWidth('left', w)}
+            />
+          </>
+        )}
 
         <div className="flex min-w-0 flex-1 flex-col">
           <TabStrip
@@ -208,6 +235,7 @@ export default function App(): React.JSX.Element {
             tabs={visibleTabs}
             activeTabId={activeTab.id}
             onOpenMenu={() => setShowMenu(true)}
+            trafficLightInset={ui.layout.leftCollapsed}
           />
           <div className="relative min-h-0 flex-1">
             {/* overview / review render only when active; terminals, editors
@@ -273,10 +301,21 @@ export default function App(): React.JSX.Element {
           </div>
         </div>
 
-        {ui.rightPanel === 'git' ? (
-          <GitPanel workspace={workspace} state={state} />
-        ) : (
-          <FilePanel workspace={workspace} task={task ?? undefined} />
+        {!ui.layout.rightCollapsed && (
+          <>
+            <ResizeHandle
+              edge="left"
+              width={ui.layout.rightWidth}
+              onResize={(w) => setPanelWidth('right', w)}
+            />
+            <div className="flex shrink-0" style={{ width: ui.layout.rightWidth }}>
+              {ui.rightPanel === 'git' ? (
+                <GitPanel workspace={workspace} state={state} />
+              ) : (
+                <FilePanel workspace={workspace} task={task ?? undefined} />
+              )}
+            </div>
+          </>
         )}
       </div>
 
