@@ -1,4 +1,5 @@
 import type {
+  AgentSessionHistoryEntry,
   AppState,
   CleanupDecision,
   CleanupPlanEntry,
@@ -117,6 +118,16 @@ export interface Actions {
   'agent:spawn': {
     req: { workspaceId: string; taskId: string; repoId?: string; agent: 'claude' | 'codex' }
     res: { id: string; cwd: string; label: string }
+  }
+  /** Durable session history from disk (survives restarts), newest first. */
+  'agent:sessionHistory': {
+    req: { limit?: number }
+    res: { sessions: AgentSessionHistoryEntry[] }
+  }
+  /** Read a session's recorded transcript (raw ANSI; last 2 MB max). */
+  'agent:sessionTranscript': {
+    req: { id: string }
+    res: { content: string; truncated: boolean; sizeBytes: number }
   }
   /** Remote git operations the shim blocked for this task (pending approval). */
   'agent:blockedOps': {

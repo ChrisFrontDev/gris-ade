@@ -50,6 +50,14 @@ export type Tab =
       taskId?: string
     }
   | { id: string; kind: 'browser'; label: string; url: string; workspaceId: string; taskId?: string }
+  | {
+      id: string
+      kind: 'transcript'
+      label: string
+      sessionId: string
+      workspaceId: string
+      taskId?: string
+    }
 
 interface UiState {
   tabs: Tab[]
@@ -247,6 +255,35 @@ export function openFileTab(
           label,
           path,
           repoName,
+          workspaceId,
+          taskId: contextTask(workspaceId, taskId)
+        }
+      ],
+      activeTabId: id
+    })
+  } else {
+    activateTab(id)
+  }
+}
+
+/** Read-only view of a recorded agent-session transcript. */
+export function openTranscriptTab(
+  workspaceId: string,
+  sessionId: string,
+  label: string,
+  taskId?: string
+): void {
+  const id = `transcript:${sessionId}`
+  if (!state.tabs.some((t) => t.id === id)) {
+    set({
+      ...state,
+      tabs: [
+        ...state.tabs,
+        {
+          id,
+          kind: 'transcript',
+          label,
+          sessionId,
           workspaceId,
           taskId: contextTask(workspaceId, taskId)
         }

@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AgentSessionRecord, AppState, PendingRemoteOp, WorkspaceRoot } from '@shared/types'
+import type {
+  AgentSessionHistoryEntry,
+  AgentSessionRecord,
+  AppState,
+  PendingRemoteOp,
+  WorkspaceRoot
+} from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
-import { activateTab, openGitPanel, openReviewTab, useUi } from '../uiStore'
+import { activateTab, openGitPanel, openReviewTab, openTranscriptTab, useUi } from '../uiStore'
 
 const GIT_REFRESH_MS = 10_000
 
@@ -58,8 +64,19 @@ async function jumpToContext(workspaceId: string, taskId?: string): Promise<void
 export function MissionControlView({ state }: { state: AppState }): React.JSX.Element {
   const ui = useUi()
   const [busyOp, setBusyOp] = useState<string | null>(null)
+  const [history, setHistory] = useState<AgentSessionHistoryEntry[]>([])
   // re-render for live runtimes even when state doesn't change
   const [, setTick] = useState(0)
+
+  // durable history from disk; refetch when the live list changes shape
+  // (a session started or exited) so hasTranscript/exit info stays fresh
+  const liveKey = state.agentSessions.map((s) => s.id + s.status).join(',')
+  useEffect(() => {
+    void window.gris
+      .invoke('agent:sessionHistory', { limit: 100 })
+      .then(({ sessions }) => setHistory(sessions))
+      .catch(() => setHistory([]))
+  }, [liveKey])
 
   useEffect(() => {
     const status = setInterval(() => {
@@ -178,27 +195,44 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
         )}
       </section>
 
-      {/* agent sessions */}
+      {/* agent sessions: live list (authoritative for running) merged with
+          the durable on-disk history that survives restarts */}
       <section>
         <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           Agent sessions
         </h3>
-        {state.agentSessions.length === 0 ? (
-          <p className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
-            No agents have run yet. Launch one from a task's worktree row.
-          </p>
-        ) : (
-          <ul className="space-y-1">
-            {[...state.agentSessions].reverse().map((s) => (
-              <SessionRow
-                key={s.id}
-                session={s}
-                state={state}
-                hasTab={ui.tabs.some((t) => t.id === `term:${s.id}`)}
-              />
-            ))}
-          </ul>
-        )}
+        {(() => {
+          const histById = new Map(history.map((h) => [h.id, h]))
+          const liveIds = new Set(state.agentSessions.map((s) => s.id))
+          const merged: Array<{ session: AgentSessionRecord; hasTranscript: boolean }> = [
+            ...state.agentSessions.map((s) => ({
+              session: s,
+              hasTranscript: histById.get(s.id)?.hasTranscript ?? false
+            })),
+            ...history
+              .filter((h) => !liveIds.has(h.id))
+              .map((h) => ({ session: h, hasTranscript: h.hasTranscript }))
+          ]
+            .sort((a, b) => b.session.startedAt.localeCompare(a.session.startedAt))
+            .slice(0, 50)
+          return merged.length === 0 ? (
+            <p className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
+              No agents have run yet. Launch one from a task's worktree row.
+            </p>
+          ) : (
+            <ul className="space-y-1">
+              {merged.map(({ session, hasTranscript }) => (
+                <SessionRow
+                  key={session.id}
+                  session={session}
+                  state={state}
+                  hasTab={ui.tabs.some((t) => t.id === `term:${session.id}`)}
+                  hasTranscript={hasTranscript}
+                />
+              ))}
+            </ul>
+          )
+        })()}
       </section>
 
       {/* tasks board */}
@@ -445,11 +479,13 @@ function JumpButton({ label, onClick }: { label: string; onClick: () => void }):
 function SessionRow({
   session,
   state,
-  hasTab
+  hasTab,
+  hasTranscript
 }: {
   session: AgentSessionRecord
   state: AppState
   hasTab: boolean
+  hasTranscript: boolean
 }): React.JSX.Element {
   const ws = state.workspaces.find((w) => w.id === session.workspaceId)
   // no repoId = the agent runs at the task's effective root, not in one repo
@@ -496,6 +532,32 @@ function SessionRow({
         }
       >
         terminal
+      </button>
+      <button
+        className="shrink-0 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-accent disabled:opacity-40"
+        disabled={!hasTranscript}
+        title={
+          hasTranscript
+            ? 'open the recorded transcript (survives restarts)'
+            : 'no transcript recorded for this session'
+        }
+        onClick={() => {
+          // stamp the tab with the taskId only while that task still exists
+          // as an active context — otherwise the tab would never be visible
+          const taskId = ws?.tasks.some((t) => t.id === session.taskId && t.status === 'active')
+            ? session.taskId
+            : undefined
+          void jumpToContext(session.workspaceId, taskId).then(() =>
+            openTranscriptTab(
+              session.workspaceId,
+              session.id,
+              `${session.agent} · transcript`,
+              taskId
+            )
+          )
+        }}
+      >
+        transcript
       </button>
     </li>
   )

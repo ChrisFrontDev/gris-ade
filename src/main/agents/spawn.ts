@@ -1,6 +1,7 @@
 import type { WorkspaceRoot } from '@shared/types'
 import { createPty } from '../terminal/pty'
 import { ensureShims, shimEnv } from '../terminal/shim'
+import { appendTranscriptChunk, recordSessionExit, recordSessionStart } from './history'
 import { markAgentExited, registerAgentSession } from './sessions'
 
 export type AgentCli = 'claude' | 'codex'
@@ -46,9 +47,13 @@ export async function spawnAgent(
     shell: agent,
     args: [],
     env: shimEnv(taskId),
-    onExit: markAgentExited
+    onExit: (ptyId, exitCode) => {
+      markAgentExited(ptyId, exitCode)
+      void recordSessionExit(ptyId, exitCode)
+    },
+    onData: appendTranscriptChunk
   })
-  registerAgentSession({
+  const record = registerAgentSession({
     id,
     workspaceId: workspace.id,
     taskId,
@@ -56,5 +61,6 @@ export async function spawnAgent(
     worktreeId,
     agent
   })
+  void recordSessionStart(record)
   return { id, cwd, label }
 }

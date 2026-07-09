@@ -12,6 +12,7 @@ import {
   unregisterRepo
 } from './workspace/registry'
 import { approveAndRun, listBlockedOps } from './agents/approvals'
+import { listSessionHistory, readTranscript } from './agents/history'
 import { refreshPendingOps } from './agents/pendingOps'
 import { spawnAgent } from './agents/spawn'
 import { resolveTargets, runScoped } from './commands/runner'
@@ -153,6 +154,10 @@ export function registerIpcHandlers(): void {
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
     return spawnAgent(workspace, taskId, repoId, agent)
   })
+  handle('agent:sessionHistory', async ({ limit }) => ({
+    sessions: await listSessionHistory(limit ?? 100)
+  }))
+  handle('agent:sessionTranscript', ({ id }) => readTranscript(id))
   handle('agent:blockedOps', async ({ taskId }) => ({ ops: await listBlockedOps(taskId) }))
   handle('agent:approveRemote', async ({ workspaceId, taskId, op }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)

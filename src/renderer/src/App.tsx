@@ -26,6 +26,7 @@ import { BrowserTab } from './components/BrowserTab'
 import { CommandMenu } from './components/CommandMenu'
 import { EditorTab } from './components/EditorTab'
 import { DiffTab } from './components/DiffTab'
+import { TranscriptTab } from './components/TranscriptTab'
 import { GitPanel } from './components/GitPanel'
 import { MissionControlView } from './screens/MissionControlView'
 import { ReviewView } from './screens/ReviewView'
@@ -228,6 +229,9 @@ export default function App(): React.JSX.Element {
               <div className="h-full overflow-y-auto p-4">
                 <MissionControlView state={state} />
               </div>
+            )}
+            {activeTab.kind === 'transcript' && (
+              <TranscriptTab sessionId={activeTab.sessionId} state={state} />
             )}
             {/* ALL workspaces' persistent tabs stay mounted (terminals keep
                 running in the background); only the active workspace's

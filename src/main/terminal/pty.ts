@@ -34,6 +34,8 @@ export interface CreatePtyOptions {
   env?: Record<string, string>
   /** invoked when the process exits on its own — pty.ts stays agent-agnostic */
   onExit?: (id: string, exitCode: number) => void
+  /** raw output tap (e.g. durable transcript recording) — same agnosticism */
+  onData?: (id: string, data: string) => void
 }
 
 export function createPty(opts: CreatePtyOptions): { id: string } {
@@ -55,6 +57,7 @@ export function createPty(opts: CreatePtyOptions): { id: string } {
   pty.onData((data) => {
     appendTranscript(session, data)
     scanForShimBypass(session, data)
+    opts.onData?.(id, data)
     send(PUSH.ptyData, { id, data })
   })
 

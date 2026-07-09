@@ -12,10 +12,16 @@ const MAX_EXITED = 30
 
 export function registerAgentSession(
   rec: Omit<AgentSessionRecord, 'status' | 'startedAt'>
-): void {
+): AgentSessionRecord {
+  const full: AgentSessionRecord = {
+    ...rec,
+    status: 'running',
+    startedAt: new Date().toISOString()
+  }
   update((draft) => {
-    draft.agentSessions.push({ ...rec, status: 'running', startedAt: new Date().toISOString() })
+    draft.agentSessions.push({ ...full })
   })
+  return full
 }
 
 export function markAgentExited(ptyId: string, exitCode: number): void {

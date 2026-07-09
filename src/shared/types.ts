@@ -206,6 +206,14 @@ export interface AgentSessionRecord {
   endedAt?: string
 }
 
+/** A durable agent session as read back from the on-disk history index.
+ *  exitCode undefined on an exited session = unknown (app crashed/quit
+ *  before the exit event landed). */
+export interface AgentSessionHistoryEntry extends AgentSessionRecord {
+  hasTranscript: boolean
+  transcriptBytes?: number
+}
+
 /** A shim-blocked remote git op awaiting user approval. Transient.
  *  ts/command/cwd is the identity triple agent:approveRemote expects. */
 export interface PendingRemoteOp {

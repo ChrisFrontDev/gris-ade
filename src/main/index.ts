@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { flushAllTranscriptsSync, pruneHistory } from './agents/history'
 import { startPendingOpsWatcher } from './agents/pendingOps'
 import { registerGitAudit } from './git/auditBridge'
 import { registerIpcHandlers } from './ipc'
@@ -21,6 +22,7 @@ async function main(): Promise<void> {
   registerIpcHandlers()
   registerGitAudit()
   void startPendingOpsWatcher()
+  void pruneHistory().catch(() => {})
 
   const { createMainWindow } = await import('./windows')
   createMainWindow()
@@ -42,6 +44,8 @@ async function main(): Promise<void> {
   })
 
   app.on('before-quit', () => {
+    // transcripts first: killing the PTYs may drop their final exit events
+    flushAllTranscriptsSync()
     disposeAllPtys()
     void flushPersist(getState())
   })
