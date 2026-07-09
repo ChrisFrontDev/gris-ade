@@ -20,6 +20,28 @@ function contains(base: string, path: string): boolean {
   return path === b || path.startsWith(b + sep)
 }
 
+/**
+ * Nearest known git root DIRECTORY containing absPath: a task worktree, a
+ * registered repo's primary checkout, or a detected repo — deepest wins.
+ * Unlike resolveOwner this keeps the matched base itself, which ignore
+ * checks need: a task worktree's rules must be evaluated in the worktree,
+ * not in the repo's primary checkout (where the path would read as
+ * worktrees/... and hit the root .gitignore).
+ */
+export function nearestGitDir(absPath: string, workspace: WorkspaceRoot): string | undefined {
+  let best: string | undefined
+  const consider = (base: string): void => {
+    if (!contains(base, absPath)) return
+    if (!best || base.length > best.length) best = base
+  }
+  for (const repo of workspace.repos) consider(repo.path)
+  for (const task of workspace.tasks) {
+    for (const worktree of task.worktrees) consider(worktree.path)
+  }
+  for (const detected of workspace.detectedUnregistered) consider(detected.path)
+  return best
+}
+
 export function resolveOwner(absPath: string, workspace: WorkspaceRoot): Owner {
   let best: { depth: number; owner: Owner } | null = null
 

@@ -2,7 +2,7 @@ import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import type { WorkspaceRoot } from '@shared/types'
 import { runGit } from '../git/exec'
-import { resolveOwner } from './ownership'
+import { nearestGitDir, resolveOwner } from './ownership'
 
 /**
  * Lazy directory listing for the file panel. Each entry carries the two
@@ -27,7 +27,8 @@ export async function listDir(workspace: WorkspaceRoot, dirPath: string): Promis
 
   const repoRoots = new Set([
     ...workspace.repos.map((r) => r.path),
-    ...workspace.detectedUnregistered.map((d) => d.path)
+    ...workspace.detectedUnregistered.map((d) => d.path),
+    ...workspace.tasks.flatMap((t) => t.worktrees.map((wt) => wt.path))
   ])
 
   const entries: FsEntry[] = dirents
@@ -113,15 +114,11 @@ async function markIgnored(
   dirPath: string,
   entries: FsEntry[]
 ): Promise<void> {
-  // ignore rules come from the repo that owns the directory being listed
-  // (nearest git root), falling back to the workspace root repo
-  const owner = resolveOwner(dirPath, workspace)
-  const repoPath =
-    owner.kind === 'registered'
-      ? (workspace.repos.find((r) => r.id === owner.repoId)?.path ?? workspace.path)
-      : owner.kind === 'unregistered-protected'
-        ? owner.repoPath
-        : workspace.path
+  // ignore rules come from the nearest git DIRECTORY containing the listing
+  // — for a task worktree that is the worktree itself, never the repo's
+  // primary checkout (there the path would read as worktrees/... and the
+  // root .gitignore would dim everything)
+  const repoPath = nearestGitDir(dirPath, workspace) ?? workspace.path
 
   const isRepo = await stat(join(repoPath, '.git')).then(
     () => true,

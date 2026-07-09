@@ -21,9 +21,10 @@ interface Entry {
  * The dimming isn't decoration — it is the product's core claim
  * (git can't see these; gris-ade can) made visible.
  *
- * The tree follows the working context: with a task selected it roots at
- * the task's effective root (its worktrees), toggleable back to the
- * workspace root for the side-by-side view.
+ * The tree follows the working context: with a task selected it becomes a
+ * MULTI-ROOT view — one root node per ready worktree, so every repo the
+ * task touches is reachable — toggleable back to the workspace root for
+ * the full side-by-side view.
  */
 export function FilePanel({
   workspace,
@@ -39,10 +40,12 @@ export function FilePanel({
   const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
   const [pinWorkspaceRoot, setPinWorkspaceRoot] = useState(false)
 
-  // task scope only exists when the effective root differs from the workspace
-  const taskRoot =
-    task && task.effectiveRootPath !== workspace.path ? task.effectiveRootPath : undefined
-  const root = taskRoot && !pinWorkspaceRoot ? taskRoot : workspace.path
+  const readyWorktrees = task?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
+  const pendingWorktrees = (task?.worktrees.length ?? 0) - readyWorktrees.length
+  const taskScoped = readyWorktrees.length > 0 && !pinWorkspaceRoot
+  /** the paths whose listings form the top level of the tree */
+  const roots = taskScoped ? readyWorktrees.map((wt) => wt.path) : [workspace.path]
+  const rootsKey = roots.join('\0')
 
   const load = useCallback(
     async (path: string): Promise<void> => {
@@ -59,9 +62,12 @@ export function FilePanel({
 
   useEffect(() => {
     setChildren({})
-    setExpanded(new Set())
-    void load(root)
-  }, [root, load])
+    // task view: every worktree root starts open — they are what the user
+    // came to see; collapsing stays available per root
+    setExpanded(new Set(rootsKey.split('\0')))
+    for (const path of rootsKey.split('\0')) void load(path)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rootsKey, load])
 
   function toggle(entry: Entry): void {
     if (entry.kind !== 'dir') {
@@ -159,18 +165,18 @@ export function FilePanel({
         className="flex h-11 shrink-0 items-center border-b border-border px-3"
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
       >
-        {taskRoot ? (
+        {readyWorktrees.length > 0 ? (
           <button
             className="truncate rounded px-1 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             title={
-              root === taskRoot
-                ? `rooted at the task's effective root\n${taskRoot}\nclick to show the whole workspace`
+              taskScoped
+                ? `showing the task's worktrees (${readyWorktrees.length} repo(s))\nclick to show the whole workspace`
                 : `rooted at the workspace\n${workspace.path}\nclick to focus the task's worktrees`
             }
             onClick={() => setPinWorkspaceRoot((v) => !v)}
           >
-            {root === taskRoot ? `⌂ ${task?.slug}` : workspace.name}
+            {taskScoped ? `⌂ ${task?.slug}` : workspace.name}
           </button>
         ) : (
           <span className="truncate font-mono text-xs text-muted-foreground">{workspace.name}</span>
@@ -184,8 +190,8 @@ export function FilePanel({
           title="Refresh"
           onClick={() => {
             setChildren({})
-            setExpanded(new Set())
-            void load(root)
+            setExpanded(new Set(roots))
+            for (const path of roots) void load(path)
           }}
         >
           ↻
@@ -202,10 +208,76 @@ export function FilePanel({
       <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
         {error ? (
           <p className="px-2 py-2 text-xs text-destructive">{error}</p>
-        ) : !children[root] ? (
+        ) : taskScoped ? (
+          <>
+            {readyWorktrees.map((wt) => {
+              const repo = workspace.repos.find((r) => r.id === wt.repoId)
+              const name = repo?.name ?? wt.repoId
+              const isOpen = expanded.has(wt.path)
+              return (
+                <div key={wt.id}>
+                  <div className="group/row flex items-center">
+                    <button
+                      className="flex w-full min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-[3px] text-left hover:bg-accent"
+                      title={`${wt.path}\n${wt.branch}`}
+                      onClick={() => {
+                        setExpanded((prev) => {
+                          const next = new Set(prev)
+                          if (next.has(wt.path)) next.delete(wt.path)
+                          else {
+                            next.add(wt.path)
+                            if (!children[wt.path]) void load(wt.path)
+                          }
+                          return next
+                        })
+                      }}
+                    >
+                      <span
+                        className={cn(
+                          'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform',
+                          isOpen && 'rotate-90'
+                        )}
+                      >
+                        ›
+                      </span>
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ background: repoColor(name) }}
+                      />
+                      <span className="truncate text-xs font-medium">{name}</span>
+                      <span className="truncate font-mono text-[10px] text-muted-foreground">
+                        {wt.branch}
+                      </span>
+                    </button>
+                    <button
+                      className="hidden shrink-0 rounded px-1 py-[3px] text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/row:inline"
+                      title="Open this worktree in Finder or a configured app"
+                      onClick={(e) =>
+                        setOpenMenu({ path: wt.path, anchor: e.currentTarget.getBoundingClientRect() })
+                      }
+                    >
+                      ⋯
+                    </button>
+                  </div>
+                  {isOpen &&
+                    (children[wt.path] ? (
+                      renderLevel(wt.path, 1)
+                    ) : (
+                      <p className="px-6 py-1 text-xs text-muted-foreground">loading…</p>
+                    ))}
+                </div>
+              )
+            })}
+            {pendingWorktrees > 0 && (
+              <p className="px-2 py-1 text-[11px] text-muted-foreground">
+                … {pendingWorktrees} worktree(s) still setting up
+              </p>
+            )}
+          </>
+        ) : !children[workspace.path] ? (
           <p className="px-2 py-2 text-xs text-muted-foreground">loading…</p>
         ) : (
-          renderLevel(root, 0)
+          renderLevel(workspace.path, 0)
         )}
       </div>
       {openMenu && (
