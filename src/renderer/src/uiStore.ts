@@ -90,6 +90,9 @@ interface UiState {
   activeByGroup: Record<string, string | undefined>
   /** the group new tabs open into and keyboard actions target */
   focusedGroup: string
+  /** temporarily show ONE pane full-size; the grid stays intact (and its
+   *  other panes stay mounted, just hidden) for an instant restore */
+  maximizedGroup?: string
 }
 
 export function gridLeaves(node: GridNode): string[] {
@@ -268,6 +271,8 @@ export function splitGroup(groupId: string, direction: 'row' | 'column'): void {
       [newId]: tabId
     },
     focusedGroup: newId,
+    // splitting means wanting to SEE both panes
+    maximizedGroup: undefined,
     activeTabId: tabId
   })
 }
@@ -344,6 +349,17 @@ export function activateTab(id: string): void {
   })
 }
 
+/** Toggle one pane between full-size and its place in the grid. */
+export function toggleMaximizedGroup(group: string): void {
+  const maximizedGroup = state.maximizedGroup === group ? undefined : group
+  set({
+    ...state,
+    maximizedGroup,
+    focusedGroup: group,
+    activeTabId: state.activeByGroup[group] ?? state.activeTabId
+  })
+}
+
 /** Focus a pane without changing its active tab (click into empty space). */
 export function focusGroup(group: string): void {
   if (state.focusedGroup === group) return
@@ -402,6 +418,8 @@ export function moveTab(id: string, opts: { toGroup?: string; beforeId?: string 
     groupOf,
     activeByGroup,
     focusedGroup: groups.has(group) ? group : gridLeaves(grid)[0],
+    maximizedGroup:
+      state.maximizedGroup && groups.has(state.maximizedGroup) ? state.maximizedGroup : undefined,
     activeTabId: id
   })
 }
@@ -621,6 +639,8 @@ export function closeTab(id: string): void {
     groupOf,
     activeByGroup,
     focusedGroup,
+    maximizedGroup:
+      state.maximizedGroup && groups.has(state.maximizedGroup) ? state.maximizedGroup : undefined,
     activeTabId:
       state.activeTabId === id
         ? (sibling?.id ?? activeByGroup[focusedGroup] ?? 'overview')

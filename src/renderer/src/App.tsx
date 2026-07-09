@@ -21,6 +21,7 @@ import {
   splitGroup,
   syncContext,
   tabsForContext,
+  toggleMaximizedGroup,
   togglePanel,
   useUi,
   type GridNode,
@@ -49,6 +50,8 @@ function TabStrip({
   workspace,
   group,
   canSplit,
+  canMaximize,
+  isMaximized,
   contextLabel,
   tabs,
   activeTabId,
@@ -59,6 +62,9 @@ function TabStrip({
   group: string
   /** the group holds ≥2 tabs, so one can leave into a new pane */
   canSplit: boolean
+  /** multiple panes exist — this one can take the whole center area */
+  canMaximize: boolean
+  isMaximized: boolean
   contextLabel?: string
   tabs: Tab[]
   activeTabId?: string
@@ -178,24 +184,45 @@ function TabStrip({
           +
         </button>
       )}
-      {canSplit && activeTabId && (
+      {((canSplit && activeTabId) || canMaximize || isMaximized) && (
         <span className="ml-auto flex shrink-0 items-center">
-          <button
-            className="rounded-md px-1.5 py-1 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-            title="Split right — move this tab into a new pane beside this one"
-            onClick={() => splitGroup(group, 'row')}
-          >
-            ◫
-          </button>
-          <button
-            className="rounded-md px-1.5 py-1 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-            title="Split down — move this tab into a new pane below this one"
-            onClick={() => splitGroup(group, 'column')}
-          >
-            ⬓
-          </button>
+          {canSplit && activeTabId && !isMaximized && (
+            <>
+              <button
+                className="rounded-md px-1.5 py-1 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                title="Split right — move this tab into a new pane beside this one"
+                onClick={() => splitGroup(group, 'row')}
+              >
+                ◫
+              </button>
+              <button
+                className="rounded-md px-1.5 py-1 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                title="Split down — move this tab into a new pane below this one"
+                onClick={() => splitGroup(group, 'column')}
+              >
+                ⬓
+              </button>
+            </>
+          )}
+          {(canMaximize || isMaximized) && (
+            <button
+              className={cn(
+                'rounded-md px-1.5 py-1 font-mono text-xs hover:bg-accent hover:text-foreground',
+                isMaximized ? 'text-primary' : 'text-muted-foreground'
+              )}
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              title={
+                isMaximized
+                  ? 'Restore — back to the split layout'
+                  : 'Maximize this pane — the other panes hide (and keep running) until you restore'
+              }
+              onClick={() => toggleMaximizedGroup(group)}
+            >
+              {isMaximized ? '⤡' : '⤢'}
+            </button>
+          )}
         </span>
       )}
     </div>
@@ -255,36 +282,58 @@ function GridDivider({
   )
 }
 
-/** Recursive editor grid: leaves are panes, splits nest rows/columns. */
+function containsLeaf(node: GridNode, id: string): boolean {
+  return node.kind === 'leaf' ? node.id === id : node.children.some((c) => containsLeaf(c, id))
+}
+
+/**
+ * Recursive editor grid: leaves are panes, splits nest rows/columns.
+ * With a maximized pane, every subtree off its path collapses to
+ * display:none — still MOUNTED, so hidden terminals keep running and
+ * restore is instant — while the path to the maximized leaf gets 100%.
+ */
 function GridView({
   node,
-  renderLeaf
+  renderLeaf,
+  maximized
 }: {
   node: GridNode
   renderLeaf: (groupId: string) => React.JSX.Element
+  maximized?: string
 }): React.JSX.Element {
   if (node.kind === 'leaf') return renderLeaf(node.id)
   const horizontal = node.direction === 'row'
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1', !horizontal && 'flex-col')}>
-      {node.children.map((child, i) => (
-        <Fragment key={child.id}>
-          {i > 0 && (
-            <GridDivider
-              containerId={node.id}
-              direction={node.direction}
-              index={i - 1}
-              sizes={node.sizes}
-            />
-          )}
-          <div
-            className="flex min-h-0 min-w-0"
-            style={horizontal ? { width: `${node.sizes[i] * 100}%` } : { height: `${node.sizes[i] * 100}%` }}
-          >
-            <GridView node={child} renderLeaf={renderLeaf} />
-          </div>
-        </Fragment>
-      ))}
+      {node.children.map((child, i) => {
+        const shown = !maximized || containsLeaf(child, maximized)
+        return (
+          <Fragment key={child.id}>
+            {i > 0 && !maximized && (
+              <GridDivider
+                containerId={node.id}
+                direction={node.direction}
+                index={i - 1}
+                sizes={node.sizes}
+              />
+            )}
+            <div
+              className={cn('flex min-h-0 min-w-0', !shown && 'hidden')}
+              style={
+                maximized
+                  ? shown
+                    ? { width: '100%', height: '100%' }
+                    : undefined
+                  : horizontal
+                    ? { width: `${node.sizes[i] * 100}%` }
+                    : { height: `${node.sizes[i] * 100}%` }
+              }
+            >
+              <GridView node={child} renderLeaf={renderLeaf} maximized={maximized} />
+            </div>
+          </Fragment>
+        )
+      })}
     </div>
   )
 }
@@ -385,7 +434,7 @@ export default function App(): React.JSX.Element {
       <div
         className={cn(
           'flex min-h-0 min-w-0 flex-1 flex-col',
-          multiPane && g === ui.focusedGroup && 'ring-1 ring-inset ring-border'
+          multiPane && !ui.maximizedGroup && g === ui.focusedGroup && 'ring-1 ring-inset ring-border'
         )}
         onMouseDownCapture={() => focusGroup(g)}
       >
@@ -393,11 +442,21 @@ export default function App(): React.JSX.Element {
           workspace={workspace}
           group={g}
           canSplit={globalCount > 1}
-          contextLabel={g === firstLeaf ? (task ? task.slug : 'primary') : undefined}
+          canMaximize={multiPane}
+          isMaximized={ui.maximizedGroup === g}
+          contextLabel={
+            g === firstLeaf || ui.maximizedGroup === g
+              ? task
+                ? task.slug
+                : 'primary'
+              : undefined
+          }
           tabs={groupTabs}
           activeTabId={active?.id}
           onOpenMenu={() => setShowMenu(true)}
-          trafficLightInset={g === firstLeaf && ui.layout.leftCollapsed}
+          trafficLightInset={
+            (g === firstLeaf || ui.maximizedGroup === g) && ui.layout.leftCollapsed
+          }
         />
         <div className="relative min-h-0 flex-1">
           {/* overview / review render only when active; terminals, editors
@@ -497,7 +556,7 @@ export default function App(): React.JSX.Element {
         )}
 
         <div className="flex min-w-0 flex-1">
-          <GridView node={ui.grid} renderLeaf={renderPane} />
+          <GridView node={ui.grid} renderLeaf={renderPane} maximized={ui.maximizedGroup} />
         </div>
 
         {!ui.layout.rightCollapsed && (
