@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { persistNow } from '../src/main/persistence'
+import { loadPersistedState, persistNow } from '../src/main/persistence'
 import { INITIAL_APP_STATE, type AppState } from '../src/shared/types'
 
 describe('persistence strips transient state', () => {
@@ -50,5 +50,25 @@ describe('persistence strips transient state', () => {
     expect(written.worktreeGitStatus).toEqual({})
     expect(written.agentSessions).toEqual([])
     expect(written.pendingRemoteOps).toEqual([])
+  })
+
+  it('openTargets are settings, not transient — they round-trip', async () => {
+    const state: AppState = structuredClone(INITIAL_APP_STATE)
+    state.openTargets.push({ id: 'ot1', label: 'VS Code', appName: 'Visual Studio Code' })
+
+    await persistNow(state)
+    const loaded = await loadPersistedState()
+    expect(loaded.openTargets).toEqual([
+      { id: 'ot1', label: 'VS Code', appName: 'Visual Studio Code' }
+    ])
+  })
+
+  it('state files written before openTargets existed load with an empty list', async () => {
+    const state = structuredClone(INITIAL_APP_STATE) as Partial<AppState>
+    delete state.openTargets
+    await persistNow(state as AppState)
+
+    const loaded = await loadPersistedState()
+    expect(loaded.openTargets).toEqual([])
   })
 })

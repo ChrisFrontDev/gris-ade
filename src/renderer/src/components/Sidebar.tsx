@@ -3,6 +3,7 @@ import type { AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { openGitPanel, openMissionControl, openReviewTab, openTerminalTab } from '../uiStore'
+import { OpenInMenu } from './OpenInMenu'
 
 /**
  * Task-centric rail: workspace → primary/tasks → repos. The "primary"
@@ -245,6 +246,7 @@ function PrimaryGroup({
   onOpenTerminal: (repoId: string, repoName: string) => Promise<void>
 }): React.JSX.Element {
   const [showDetected, setShowDetected] = useState(false)
+  const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
   const detected = workspace.detectedUnregistered
   const unresolvedDuplicates = workspace.duplicateGroups.filter((g) => !g.resolution).length
   const dirtyCount = workspace.repos.filter((r) => state.gitStatus[r.id]?.dirty).length
@@ -315,9 +317,26 @@ function PrimaryGroup({
                 <span className="ml-auto hidden font-mono text-[10px] text-muted-foreground group-hover:inline">
                   {repo.role}
                 </span>
+                <button
+                  className="hidden shrink-0 rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover:inline"
+                  title="Open this repo in Finder or a configured app"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setOpenMenu({ path: repo.path, anchor: e.currentTarget.getBoundingClientRect() })
+                  }}
+                >
+                  ⋯
+                </button>
               </div>
             )
           })}
+          {openMenu && (
+            <OpenInMenu
+              path={openMenu.path}
+              anchor={openMenu.anchor}
+              onClose={() => setOpenMenu(null)}
+            />
+          )}
 
           {workspace.repos.length === 0 && (
             <p className="px-2 py-1 text-xs text-muted-foreground">no repos registered</p>
@@ -422,6 +441,7 @@ function TaskNode({
 }): React.JSX.Element {
   const anyFailed = task.worktrees.some((wt) => wt.setupState === 'failed')
   const anyPending = task.worktrees.some((wt) => wt.setupState === 'pending')
+  const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
 
   return (
     <div className="mb-0.5">
@@ -541,6 +561,21 @@ function TaskNode({
                         ▶ {agent}
                       </button>
                     ))}
+                  {ready && (
+                    <button
+                      className="hidden rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
+                      title="Open this worktree in Finder or a configured app"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setOpenMenu({
+                          path: worktree.path,
+                          anchor: e.currentTarget.getBoundingClientRect()
+                        })
+                      }}
+                    >
+                      ⋯
+                    </button>
+                  )}
                   <span
                     className={cn(
                       'rounded px-1 py-px font-mono text-[9px] uppercase',
@@ -555,6 +590,13 @@ function TaskNode({
               </div>
             )
           })}
+          {openMenu && (
+            <OpenInMenu
+              path={openMenu.path}
+              anchor={openMenu.anchor}
+              onClose={() => setOpenMenu(null)}
+            />
+          )}
         </div>
       )}
     </div>

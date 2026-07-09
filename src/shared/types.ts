@@ -293,6 +293,16 @@ export interface BypassViolation {
   command: string
 }
 
+/** One user-configured "Open in…" launch target (macOS `open -a <appName>`). */
+export interface OpenTarget {
+  /** stable key for edit/remove */
+  id: string
+  /** display label, e.g. "VS Code" */
+  label: string
+  /** the argument to `open -a`, e.g. "Visual Studio Code" */
+  appName: string
+}
+
 /** Full application state owned by the main process and pushed to the renderer. */
 export interface AppState {
   workspaces: WorkspaceRoot[]
@@ -314,6 +324,8 @@ export interface AppState {
   agentSessions: AgentSessionRecord[]
   /** shim-blocked remote ops awaiting approval, across all tasks. Transient. */
   pendingRemoteOps: PendingRemoteOp[]
+  /** user-configured "Open in…" apps. Settings — persisted. */
+  openTargets: OpenTarget[]
 }
 
 export const INITIAL_APP_STATE: AppState = {
@@ -323,5 +335,6 @@ export const INITIAL_APP_STATE: AppState = {
   violations: [],
   worktreeGitStatus: {},
   agentSessions: [],
-  pendingRemoteOps: []
+  pendingRemoteOps: [],
+  openTargets: []
 }

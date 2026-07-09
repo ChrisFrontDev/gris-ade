@@ -3,6 +3,7 @@ import type { WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { openFileTab } from '../uiStore'
+import { OpenInMenu } from './OpenInMenu'
 import { PanelSwitch } from './PanelSwitch'
 
 interface Entry {
@@ -25,6 +26,7 @@ export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [filter, setFilter] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
 
   const load = useCallback(
     async (path: string): Promise<void> => {
@@ -76,8 +78,9 @@ export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
       const ownerName = entry.isRepoRoot ? repoNameFor(entry.ownerRepoId) : undefined
       return (
         <div key={entry.path}>
+          <div className="group/row flex items-center">
           <button
-            className="group flex w-full items-center gap-1.5 rounded px-1 py-[3px] text-left hover:bg-accent"
+            className="group flex w-full min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-[3px] text-left hover:bg-accent"
             style={{ paddingLeft: `${depth * 14 + 6}px` }}
             onClick={() => toggle(entry)}
             onDoubleClick={() => void window.gris.invoke('fs:reveal', { path: entry.path })}
@@ -116,6 +119,18 @@ export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
               <span className="ml-auto shrink-0 pr-1 text-[10px] text-muted-foreground/50">⊘</span>
             )}
           </button>
+          {entry.isRepoRoot && (
+            <button
+              className="hidden shrink-0 rounded px-1 py-[3px] text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/row:inline"
+              title="Open this repo in Finder or a configured app"
+              onClick={(e) =>
+                setOpenMenu({ path: entry.path, anchor: e.currentTarget.getBoundingClientRect() })
+              }
+            >
+              ⋯
+            </button>
+          )}
+          </div>
           {isOpen && renderLevel(entry.path, depth + 1)}
         </div>
       )
@@ -162,6 +177,9 @@ export function FilePanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
           renderLevel(workspace.path, 0)
         )}
       </div>
+      {openMenu && (
+        <OpenInMenu path={openMenu.path} anchor={openMenu.anchor} onClose={() => setOpenMenu(null)} />
+      )}
     </aside>
   )
 }

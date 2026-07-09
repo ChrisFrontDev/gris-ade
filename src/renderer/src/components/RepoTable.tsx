@@ -3,6 +3,7 @@ import type { AppState, RepoRole, RepositoryRecord, WorkspaceRoot } from '@share
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { CommandProfileEditor } from './CommandProfileEditor'
+import { OpenInMenu } from './OpenInMenu'
 
 const ROLES: RepoRole[] = [
   'root',
@@ -28,6 +29,7 @@ export function RepoTable({
   // the newest active task provides the Scope/Worktree columns
   const activeTask = [...workspace.tasks].reverse().find((t) => t.status === 'active')
   const [profileRepo, setProfileRepo] = useState<RepositoryRecord | null>(null)
+  const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
   if (workspace.repos.length === 0) {
     return (
       <p className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">
@@ -45,6 +47,9 @@ export function RepoTable({
           repo={profileRepo}
           onClose={() => setProfileRepo(null)}
         />
+      )}
+      {openMenu && (
+        <OpenInMenu path={openMenu.path} anchor={openMenu.anchor} onClose={() => setOpenMenu(null)} />
       )}
       <table className="w-full text-left text-sm">
         <thead className="border-b border-border bg-secondary/50 text-xs uppercase tracking-wide text-muted-foreground">
@@ -163,10 +168,15 @@ export function RepoTable({
                   <div className="flex justify-end gap-2">
                     <button
                       className="text-xs text-muted-foreground hover:text-foreground"
-                      title="Reveal repo folder in Finder"
-                      onClick={() => void window.gris.invoke('fs:reveal', { path: repo.path })}
+                      title="Open this repo in Finder or a configured app"
+                      onClick={(e) =>
+                        setOpenMenu({
+                          path: repo.path,
+                          anchor: e.currentTarget.getBoundingClientRect()
+                        })
+                      }
                     >
-                      open
+                      open ▾
                     </button>
                     <button
                       className="text-xs text-muted-foreground hover:text-foreground"

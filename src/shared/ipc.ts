@@ -10,6 +10,7 @@ import type {
   GitBranchEntry,
   GitCommitEntry,
   GitTarget,
+  OpenTarget,
   ProfileCommandKind,
   RepoGitStatus,
   RepoRole,
@@ -143,6 +144,14 @@ export interface Actions {
   }
   /** Reveal a path in Finder. */
   'fs:reveal': { req: { path: string }; res: void }
+  /** Launch a path in a configured app. Classified result — app-not-found is
+   *  a user-facing condition, not an exception. */
+  'os:openIn': {
+    req: { path: string; appName: string }
+    res: { ok: true } | { ok: false; message: string }
+  }
+  /** Replace the persisted Open-in app list. */
+  'os:setOpenTargets': { req: { targets: OpenTarget[] }; res: void }
   /** Read a file for the editor. */
   'fs:read': { req: { path: string }; res: { content: string; binary: boolean } }
   /** Write editor contents back. Only paths inside a workspace are allowed. */
@@ -241,7 +250,8 @@ export const ALLOWED_INVOKE_PREFIXES = [
   'diff:',
   'profile:',
   'fs:',
-  'git:'
+  'git:',
+  'os:'
 ] as const
 
 /** Push channels (main → renderer). */

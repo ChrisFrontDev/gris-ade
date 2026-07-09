@@ -5,6 +5,7 @@ import { useAppState } from '../store'
 import { openGitPanel, openReviewTab, openTerminalTab } from '../uiStore'
 import { BranchPicker } from './BranchPicker'
 import { CleanupDialog } from './CleanupDialog'
+import { OpenInMenu } from './OpenInMenu'
 
 /** Pending remote-operation approvals for one task. The main process
  *  watches the audit log and pushes state.pendingRemoteOps — no polling here. */
@@ -76,6 +77,7 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
   const [pickingBase, setPickingBase] = useState<{ worktreeId: string; anchor: DOMRect } | null>(
     null
   )
+  const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
   const active = workspace.tasks.filter((t) => t.status === 'active')
   if (active.length === 0) return null
 
@@ -228,10 +230,15 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                     <>
                       <button
                         className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
-                        title="Reveal worktree in Finder"
-                        onClick={() => void window.gris.invoke('fs:reveal', { path: worktree.path })}
+                        title="Open this worktree in Finder or a configured app"
+                        onClick={(e) =>
+                          setOpenMenu({
+                            path: worktree.path,
+                            anchor: e.currentTarget.getBoundingClientRect()
+                          })
+                        }
                       >
-                        open
+                        open ▾
                       </button>
                       <button
                         className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
@@ -338,6 +345,9 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
           </ul>
         </div>
       ))}
+      {openMenu && (
+        <OpenInMenu path={openMenu.path} anchor={openMenu.anchor} onClose={() => setOpenMenu(null)} />
+      )}
       {cleanupTask && (
         <CleanupDialog
           workspace={workspace}

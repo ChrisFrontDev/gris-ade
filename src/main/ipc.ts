@@ -24,6 +24,7 @@ import { commit, discardPaths, stagePaths, unstagePaths } from './git/stage'
 import { getRepoStatus } from './git/status'
 import { fetchRemote, pullRemote, pushRemote, remoteInfo } from './git/sync'
 import { refreshGitStatus } from './workspace/registry'
+import { openInApp } from './os/openIn'
 import { excludeWorktreesDir } from './tasks/effectiveRoot'
 import {
   cleanupPlan,
@@ -168,6 +169,17 @@ export function registerIpcHandlers(): void {
   })
   handle('fs:reveal', ({ path }) => {
     shell.showItemInFolder(path)
+  })
+  handle('os:openIn', ({ path, appName }) => openInApp(path, appName))
+  handle('os:setOpenTargets', ({ targets }) => {
+    // settings, not live state — sanitize and cap rather than trust the renderer
+    const clean = targets
+      .filter((t) => t.id && t.label.trim() !== '' && t.appName.trim() !== '')
+      .map((t) => ({ id: t.id, label: t.label.trim(), appName: t.appName.trim() }))
+      .slice(0, 20)
+    update((draft) => {
+      draft.openTargets = clean
+    })
   })
   handle('fs:read', ({ path }) => readFileForEditor(path))
   handle('fs:write', ({ path, content }) =>

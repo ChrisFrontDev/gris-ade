@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { WorkspaceRoot } from '@shared/types'
 import { repoColor } from '@/lib/repoHue'
+import { useAppState } from '../store'
 import { openBrowserTab, openFileTab, openTerminalTab } from '../uiStore'
 import { normalizeUrl } from './BrowserTab'
 
@@ -30,8 +31,14 @@ export function CommandMenu({
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [files, setFiles] = useState<FileHit[]>([])
+  const [openError, setOpenError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const state = useAppState()
   const activeTask = workspace.tasks.find((t) => t.id === taskId && t.status === 'active')
+  // "Open in" targets act on the working context: the task root, else the workspace
+  const openContext = activeTask
+    ? { path: activeTask.effectiveRootPath, label: activeTask.slug }
+    : { path: workspace.path, label: workspace.name }
   const agentTargets =
     activeTask?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
 
@@ -208,6 +215,36 @@ export function CommandMenu({
                   Create a task to launch agents in its worktrees.
                 </p>
               )}
+
+              {(state?.openTargets.length ?? 0) > 0 && (
+                <div className="mx-2.5 my-1.5 border-t border-border" />
+              )}
+              {openError && (
+                <p className="mx-2.5 mb-1 rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive">
+                  {openError}
+                </p>
+              )}
+              {state?.openTargets.map((t) => (
+                <button
+                  key={t.id}
+                  className={item}
+                  onClick={() => {
+                    setOpenError(null)
+                    void window.gris
+                      .invoke('os:openIn', { path: openContext.path, appName: t.appName })
+                      .then((result) => {
+                        if (result.ok) onClose()
+                        else setOpenError(result.message)
+                      })
+                  }}
+                >
+                  <span className="font-mono text-muted-foreground">⧉</span>
+                  Open in {t.label}
+                  <span className="truncate font-mono text-[11px] text-muted-foreground">
+                    {openContext.label}
+                  </span>
+                </button>
+              ))}
             </>
           )}
         </div>
