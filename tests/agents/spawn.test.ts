@@ -78,7 +78,12 @@ describe('spawnAgent', () => {
     expect(result.cwd).toBe('/ws/worktrees/add-sso/svc-api')
     expect(result.label).toBe('claude · svc-api')
     expect(createPty).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: '/ws/worktrees/add-sso/svc-api', shell: 'claude' })
+      expect.objectContaining({
+        cwd: '/ws/worktrees/add-sso/svc-api',
+        shell: 'claude',
+        // bypass by default (user choice); settings deny rules still apply
+        args: ['--dangerously-skip-permissions']
+      })
     )
     expect(getState().agentSessions[0]).toMatchObject({
       taskId: 't1',
@@ -94,7 +99,11 @@ describe('spawnAgent', () => {
     expect(result.cwd).toBe('/ws/worktrees/add-sso/root')
     expect(result.label).toBe('codex · add-sso (root)')
     expect(createPty).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: '/ws/worktrees/add-sso/root', shell: 'codex' })
+      expect.objectContaining({
+        cwd: '/ws/worktrees/add-sso/root',
+        shell: 'codex',
+        args: ['--dangerously-bypass-approvals-and-sandbox']
+      })
     )
     const session = getState().agentSessions[0]
     expect(session.repoId).toBeUndefined()

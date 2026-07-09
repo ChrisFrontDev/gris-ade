@@ -7,6 +7,18 @@ import { markAgentExited, registerAgentSession } from './sessions'
 export type AgentCli = 'claude' | 'codex'
 
 /**
+ * Launch flags: agents run with permission prompts bypassed by default (the
+ * user's explicit choice — agents inside task worktrees shouldn't stall on
+ * approvals). gris-ade's own boundaries still hold: settings.json deny
+ * rules are enforced in bypass mode, the PATH shim gates remote git, and
+ * the cwd scopes the agent to its worktree.
+ */
+const AGENT_ARGS: Record<AgentCli, string[]> = {
+  claude: ['--dangerously-skip-permissions'],
+  codex: ['--dangerously-bypass-approvals-and-sandbox']
+}
+
+/**
  * Launch an agent CLI inside a task PTY. The strongest boundary is the cwd:
  * with a repoId the agent starts inside exactly one repo's worktree; without
  * one it starts at the task's effective root (the multi-repo scope). The
@@ -45,7 +57,7 @@ export async function spawnAgent(
   const { id } = createPty({
     cwd,
     shell: agent,
-    args: [],
+    args: AGENT_ARGS[agent],
     env: shimEnv(taskId),
     onExit: (ptyId, exitCode) => {
       markAgentExited(ptyId, exitCode)
