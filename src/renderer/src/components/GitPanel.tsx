@@ -283,19 +283,7 @@ function RepoGroup({
   const [commitDetail, setCommitDetail] = useState<{ sha: string; files: DiffFileEntry[] } | null>(
     null
   )
-  const [baseAnchor, setBaseAnchor] = useState<DOMRect | null>(null)
   const [pullAnchor, setPullAnchor] = useState<DOMRect | null>(null)
-
-  // task worktrees carry a review base ref the user can re-point here
-  const taskWorktree = checkout.taskId
-    ? workspace.tasks
-        .find((t) => t.id === checkout.taskId)
-        ?.worktrees.find((wt) => wt.id === checkout.worktreeId)
-    : undefined
-  const recordedBase =
-    taskWorktree?.baseRef ??
-    workspace.repos.find((r) => r.id === checkout.repoId)?.baseBranch ??
-    'main'
 
   const refreshBranches = useCallback(async (): Promise<void> => {
     setBranches((await window.gris.invoke('git:branches', target)).branches)
@@ -445,31 +433,6 @@ function RepoGroup({
                   ? `vs ${status.upstream}`
                   : 'not published'}
             </span>
-            {taskWorktree && (
-              <button
-                className="shrink-0 rounded bg-accent px-1 py-0.5 font-mono text-[10px] text-muted-foreground hover:text-foreground"
-                title="review base ref — diffs compare against merge-base(base, HEAD); click to change"
-                onClick={(e) => setBaseAnchor(e.currentTarget.getBoundingClientRect())}
-              >
-                base ← {recordedBase}
-              </button>
-            )}
-            {taskWorktree && baseAnchor && checkout.taskId && (
-              <BranchPicker
-                target={target}
-                current={recordedBase}
-                anchor={baseAnchor}
-                onPick={async (ref) => {
-                  await window.gris.invoke('worktree:setBaseRef', {
-                    workspaceId: workspace.id,
-                    taskId: checkout.taskId!,
-                    worktreeId: taskWorktree.id,
-                    baseRef: ref
-                  })
-                }}
-                onClose={() => setBaseAnchor(null)}
-              />
-            )}
             {remote !== null && (
               <div className="ml-auto flex items-center gap-1">
                 <SyncButton
