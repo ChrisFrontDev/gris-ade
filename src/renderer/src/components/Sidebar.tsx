@@ -3,6 +3,7 @@ import type { AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import {
+  activateTab,
   openGitPanel,
   openKanban,
   openMissionControl,
@@ -10,6 +11,92 @@ import {
   openTerminalTab
 } from '../uiStore'
 import { OpenInMenu } from './OpenInMenu'
+
+/**
+ * Per-workspace controls: settings live in the overview tab (repos, roles,
+ * command profiles), so "settings" jumps there; removal only UNREGISTERS
+ * the workspace — no files are touched — and confirms with a second click.
+ */
+function WorkspaceMenu({
+  workspace,
+  anchor,
+  onClose
+}: {
+  workspace: WorkspaceRoot
+  anchor: DOMRect
+  onClose: () => void
+}): React.JSX.Element {
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const left = Math.max(8, Math.min(anchor.left, window.innerWidth - 240))
+  const top = Math.min(anchor.bottom + 4, window.innerHeight - 220)
+  const row =
+    'flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-accent'
+
+  function activate(): Promise<unknown> {
+    return window.gris.invoke('workspace:setActive', { workspaceId: workspace.id })
+  }
+
+  return (
+    <>
+      <div className="fixed inset-0 z-40" onClick={onClose} />
+      <div
+        className="fixed z-50 w-56 rounded-md border border-border bg-panel p-1 shadow-lg"
+        style={{ top, left }}
+      >
+        <p className="truncate px-2 py-1 font-mono text-[9px] text-muted-foreground" title={workspace.path}>
+          {workspace.path}
+        </p>
+        <button
+          className={row}
+          onClick={() => {
+            void activate().then(() => activateTab('overview'))
+            onClose()
+          }}
+        >
+          ⚙ Workspace settings <span className="text-muted-foreground">(overview)</span>
+        </button>
+        <button
+          className={row}
+          onClick={() => {
+            void window.gris.invoke('workspace:refresh', { workspaceId: workspace.id })
+            onClose()
+          }}
+        >
+          ↻ Refresh repos & detection
+        </button>
+        <button
+          className={row}
+          onClick={() => {
+            void window.gris.invoke('fs:reveal', { path: workspace.path })
+            onClose()
+          }}
+        >
+          ⌖ Reveal in Finder
+        </button>
+        <div className="my-1 border-t border-border" />
+        <button
+          className={cn(row, 'text-destructive hover:bg-destructive/15')}
+          title="Unregisters the workspace from gris-ade — files, repos and worktrees on disk are untouched"
+          onClick={() => {
+            if (!confirmRemove) {
+              setConfirmRemove(true)
+              return
+            }
+            void window.gris.invoke('workspace:remove', { workspaceId: workspace.id })
+            onClose()
+          }}
+        >
+          {confirmRemove ? '⚠ Click again to remove' : '✕ Remove workspace…'}
+        </button>
+        {confirmRemove && (
+          <p className="px-2 py-1 text-[10px] text-muted-foreground">
+            Only unregisters it here — nothing on disk is deleted.
+          </p>
+        )}
+      </div>
+    </>
+  )
+}
 
 /**
  * Task-centric rail: workspace → primary/tasks → repos. The "primary"
@@ -129,6 +216,7 @@ function WorkspaceSection({
 }): React.JSX.Element {
   /** per-node expand overrides; without one, active-workspace nodes are open */
   const [nodeOverrides, setNodeOverrides] = useState<Record<string, boolean>>({})
+  const [wsMenu, setWsMenu] = useState<DOMRect | null>(null)
   const activeTasks = [...workspace.tasks].reverse().filter((t) => t.status === 'active')
   const selectedTaskId = isActive ? state.activeTaskId : undefined
 
@@ -200,11 +288,24 @@ function WorkspaceSection({
         >
           {workspace.name}
         </span>
-        <span className="ml-auto font-mono text-[10px] text-muted-foreground/70">
+        <span className="ml-auto font-mono text-[10px] text-muted-foreground/70 group-hover:hidden">
           {activeTasks.length > 0 && `${activeTasks.length}t · `}
           {workspace.repos.length}r
         </span>
+        <button
+          className="ml-auto hidden shrink-0 rounded px-1 py-px font-mono text-[11px] text-muted-foreground hover:bg-background/40 hover:text-foreground group-hover:inline"
+          title="Workspace actions — settings, refresh, remove…"
+          onClick={(e) => {
+            e.stopPropagation()
+            setWsMenu(e.currentTarget.getBoundingClientRect())
+          }}
+        >
+          ⋯
+        </button>
       </div>
+      {wsMenu && (
+        <WorkspaceMenu workspace={workspace} anchor={wsMenu} onClose={() => setWsMenu(null)} />
+      )}
 
       {expanded && (
         <div className="ml-2 border-l border-border/60 pl-1.5">
