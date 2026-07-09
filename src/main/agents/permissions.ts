@@ -3,7 +3,7 @@ import type { WorkspaceRoot, WorktreeRecord } from '@shared/types'
 /**
  * Per-worktree .claude/settings.json. Claude Code enforces these deny rules
  * in-process; codex has no equivalent (documented gap — codex relies on cwd
- * scoping, AGENTS.md and the PATH shim).
+ * scoping, the user's own AGENTS.md if present, and the PATH shim).
  */
 export function renderClaudeSettings(
   workspace: WorkspaceRoot,

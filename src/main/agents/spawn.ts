@@ -8,7 +8,7 @@ export type AgentCli = 'claude' | 'codex'
 /**
  * Launch an agent CLI inside a task worktree PTY. The strongest boundary is
  * the cwd: the agent starts inside exactly one repo's worktree. The shim
- * PATH audits/gates git; CLAUDE.md/AGENTS.md/.claude/settings.json were
+ * PATH audits/gates git; .claude/settings.json was
  * written into the worktree at task creation.
  */
 export async function spawnAgent(

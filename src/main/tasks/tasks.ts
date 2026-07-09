@@ -11,7 +11,7 @@ import type {
   WorktreeRecord
 } from '@shared/types'
 import { isGeneratedPath } from '@shared/generated'
-import { writeAgentFiles } from '../agents/instructions'
+import { writeAgentSettings } from '../agents/instructions'
 import { renderClaudeSettings } from '../agents/permissions'
 import { branchExists, deleteBranch, isDetachedHead } from '../git/branches'
 import { runGit } from '../git/exec'
@@ -130,14 +130,15 @@ export async function createTask(
   return task.id
 }
 
-/** Write CLAUDE.md / AGENTS.md / .claude/settings.json into every ready worktree. */
+/** Write .claude/settings.json (permission enforcement) into every ready
+ *  worktree. NEVER touches CLAUDE.md / AGENTS.md — those are the user's. */
 async function generateAgentFiles(workspaceId: string, taskId: string): Promise<void> {
   const workspace = mustGetWorkspace(workspaceId)
   const task = mustGetTask(workspace, taskId)
   await Promise.allSettled(
     task.worktrees
       .filter((wt) => wt.setupState === 'ready')
-      .map((wt) => writeAgentFiles(workspace, task, wt, renderClaudeSettings(workspace, wt)))
+      .map((wt) => writeAgentSettings(wt, renderClaudeSettings(workspace, wt)))
   )
 }
 
@@ -266,7 +267,7 @@ export async function cleanupPlan(
       .filter((wt) => wt.setupState === 'ready')
       .map(async (wt) => {
         const status = await getRepoStatus(wt.id, wt.path)
-        // gris-ade's generated files (CLAUDE.md/AGENTS.md/.claude) are
+        // gris-ade's generated files (.claude/settings.json) are
         // tooling, not task work — they never count as dirty state
         const realChanges = [...status.staged, ...status.unstaged, ...status.untracked].filter(
           (p) => !isGeneratedPath(p)

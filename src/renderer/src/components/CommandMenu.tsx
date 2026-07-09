@@ -192,7 +192,7 @@ export function CommandMenu({
                     {agent === 'codex' && (
                       <span
                         className="rounded bg-amber-500/15 px-1 text-[9px] uppercase text-amber-400"
-                        title="codex enforcement is advisory: cwd + AGENTS.md + audited shim only"
+                        title="codex enforcement is advisory: cwd + your own AGENTS.md (if any) + audited shim"
                       >
                         advisory
                       </span>

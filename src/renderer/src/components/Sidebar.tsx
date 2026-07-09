@@ -531,7 +531,7 @@ function TaskNode({
                         title={
                           agent === 'claude'
                             ? 'Start claude in this worktree (settings-enforced boundaries, audited, remote git blocked)'
-                            : "Start codex in this worktree — enforcement is ADVISORY: codex relies on cwd scoping, AGENTS.md and the audited git shim"
+                            : 'Start codex in this worktree — enforcement is ADVISORY: codex relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim'
                         }
                         onClick={(e) => {
                           e.stopPropagation()

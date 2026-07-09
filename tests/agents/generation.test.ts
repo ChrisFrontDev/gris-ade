@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getState, replaceState } from '../../src/main/store'
@@ -6,9 +7,12 @@ import { INITIAL_APP_STATE } from '../../src/shared/types'
 import { addWorkspace, registerRepo } from '../../src/main/workspace/registry'
 import { createTask } from '../../src/main/tasks/tasks'
 import { renderClaudeSettings } from '../../src/main/agents/permissions'
-import { makeMonuLikeWorkspace, type MonuLikeFixture } from '../fixtures/makeFixture'
+import { git, makeMonuLikeWorkspace, type MonuLikeFixture } from '../fixtures/makeFixture'
 
-describe('agent boundary file generation', () => {
+const USER_AGENTS_MD = '# My working agreements\n\n- do not reintroduce hardcoded prices\n'
+const USER_CLAUDE_MD = '# My claude instructions\n\n- prefer small diffs\n'
+
+describe('agent enforcement file generation', () => {
   let fixture: MonuLikeFixture
   let workspaceId: string
   let apiRepoId: string
@@ -17,6 +21,15 @@ describe('agent boundary file generation', () => {
   beforeAll(async () => {
     replaceState(structuredClone(INITIAL_APP_STATE))
     fixture = await makeMonuLikeWorkspace(['svc-api', 'svc-web'])
+
+    // the user's OWN instruction files, committed in the repo — gris-ade
+    // overwrote these once (real bug); they must survive task creation
+    const apiRepo = join(fixture.root, 'svc-api')
+    await writeFile(join(apiRepo, 'AGENTS.md'), USER_AGENTS_MD)
+    await writeFile(join(apiRepo, 'CLAUDE.md'), USER_CLAUDE_MD)
+    await git(apiRepo, 'add', '-A')
+    await git(apiRepo, 'commit', '-m', 'add my agent instructions')
+
     workspaceId = await addWorkspace(fixture.root)
     await registerRepo(workspaceId, fixture.root, 'root')
     apiRepoId = await registerRepo(workspaceId, join(fixture.root, 'svc-api'), 'backend')
@@ -32,24 +45,26 @@ describe('agent boundary file generation', () => {
     await fixture.cleanup()
   })
 
-  it('writes CLAUDE.md and AGENTS.md with identical boundary content into the worktree', async () => {
-    const claude = await readFile(join(apiWorktree, 'CLAUDE.md'), 'utf8')
-    const agents = await readFile(join(apiWorktree, 'AGENTS.md'), 'utf8')
-    expect(claude).toBe(agents)
+  it('NEVER creates or modifies CLAUDE.md / AGENTS.md — the user\'s files survive verbatim', async () => {
+    expect(await readFile(join(apiWorktree, 'AGENTS.md'), 'utf8')).toBe(USER_AGENTS_MD)
+    expect(await readFile(join(apiWorktree, 'CLAUDE.md'), 'utf8')).toBe(USER_CLAUDE_MD)
 
-    // where the agent is
-    expect(claude).toContain('svc-api')
-    expect(claude).toContain('task/gen')
-    // the full repo table with scopes
-    expect(claude).toContain('| svc-web |')
-    expect(claude).toContain('out-of-scope')
-    // protected boundaries: the unregistered projects/* duplicates
-    expect(claude).toContain(join(fixture.root, 'projects', 'svc-api'))
-    // prohibitions
-    expect(claude).toMatch(/NEVER run `git push`/)
+    // and the worktree is not dirtied by them (only .claude/ is untracked)
+    const status = await git(apiWorktree, 'status', '--porcelain')
+    const lines = status.split('\n').filter(Boolean)
+    expect(lines.every((l) => l.includes('.claude'))).toBe(true)
   })
 
-  it('writes .claude/settings.json denying remote git ops and protected paths', async () => {
+  it('does not invent instruction files in repos that have none', () => {
+    // the root repo's worktree got no CLAUDE.md/AGENTS.md out of thin air
+    const rootWorktree = join(fixture.root, 'worktrees', 'gen', fixture.root.split('/').pop()!)
+    if (existsSync(rootWorktree)) {
+      expect(existsSync(join(rootWorktree, 'CLAUDE.md'))).toBe(false)
+      expect(existsSync(join(rootWorktree, 'AGENTS.md'))).toBe(false)
+    }
+  })
+
+  it('still writes .claude/settings.json denying remote git ops and protected paths', async () => {
     const raw = await readFile(join(apiWorktree, '.claude', 'settings.json'), 'utf8')
     const settings = JSON.parse(raw) as { permissions: { deny: string[] } }
     const deny = settings.permissions.deny
