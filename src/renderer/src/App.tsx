@@ -276,7 +276,7 @@ export default function App(): React.JSX.Element {
         {ui.rightPanel === 'git' ? (
           <GitPanel workspace={workspace} state={state} />
         ) : (
-          <FilePanel workspace={workspace} />
+          <FilePanel workspace={workspace} task={task ?? undefined} />
         )}
       </div>
 
