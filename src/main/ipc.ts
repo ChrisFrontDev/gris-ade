@@ -31,7 +31,8 @@ import {
   createTask,
   planTask,
   renameWorktreeBranch,
-  retryWorktree
+  retryWorktree,
+  setWorktreeBaseRef
 } from './tasks/tasks'
 
 /** Typed wrapper so every handler is checked against the Actions contract. */
@@ -115,6 +116,9 @@ export function registerIpcHandlers(): void {
 
   handle('worktree:renameBranch', ({ workspaceId, taskId, worktreeId, branch }) =>
     renameWorktreeBranch(workspaceId, taskId, worktreeId, branch)
+  )
+  handle('worktree:setBaseRef', ({ workspaceId, taskId, worktreeId, baseRef }) =>
+    setWorktreeBaseRef(workspaceId, taskId, worktreeId, baseRef)
   )
 
   handle('command:run', async ({ workspaceId, target, command, kind, taskId }) => ({

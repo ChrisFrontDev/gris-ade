@@ -13,7 +13,7 @@ import type {
 import { isGeneratedPath } from '@shared/generated'
 import { writeAgentSettings } from '../agents/instructions'
 import { renderClaudeSettings } from '../agents/permissions'
-import { branchExists, deleteBranch, isDetachedHead } from '../git/branches'
+import { branchExists, deleteBranch, isDetachedHead, resolveRef } from '../git/branches'
 import { runGit } from '../git/exec'
 import { planCleanup, validateCleanupDecisions } from '../git/cleanup'
 import { getRepoStatus } from '../git/status'
@@ -250,6 +250,37 @@ export async function renameWorktreeBranch(
       ?.tasks.find((t) => t.id === taskId)
       ?.worktrees.find((x) => x.id === worktreeId)
     if (wt) wt.branch = newBranch
+  })
+  await refreshGitStatus(workspaceId)
+}
+
+/**
+ * Durably change the ref a worktree's review diffs compare against.
+ * Unlike branch rename this is allowed for attached worktrees too —
+ * baseRef is gris-ade review metadata, not a git object we mutate.
+ */
+export async function setWorktreeBaseRef(
+  workspaceId: string,
+  taskId: string,
+  worktreeId: string,
+  baseRef: string
+): Promise<void> {
+  const workspace = mustGetWorkspace(workspaceId)
+  const task = mustGetTask(workspace, taskId)
+  const worktree = task.worktrees.find((wt) => wt.id === worktreeId)
+  if (!worktree) throw new Error(`Unknown worktree: ${worktreeId}`)
+  if (worktree.setupState !== 'ready') throw new Error('Worktree is not ready')
+  const ref = baseRef.trim()
+  if (ref === '' || ref.startsWith('-')) throw new Error(`Invalid ref: '${baseRef}'`)
+
+  // resolves against the worktree's object db so origin/* and SHAs work
+  await resolveRef(worktree.path, ref)
+  update((draft) => {
+    const wt = draft.workspaces
+      .find((w) => w.id === workspaceId)
+      ?.tasks.find((t) => t.id === taskId)
+      ?.worktrees.find((x) => x.id === worktreeId)
+    if (wt) wt.baseRef = ref
   })
   await refreshGitStatus(workspaceId)
 }

@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import type { TaskRecord, WorkspaceRoot } from '@shared/types'
 import { isGeneratedPath } from '@shared/generated'
 import { cn } from '@/lib/utils'
+import { BranchPicker } from '@/components/BranchPicker'
 import { openGitPanel } from '../uiStore'
 
 const MonacoDiff = lazy(() => import('@/components/MonacoDiff'))
@@ -45,7 +46,9 @@ export function ReviewView({
   const [selected, setSelected] = useState<Selected | null>(null)
   /** view-only comparison overrides: worktreeId → ref. Never mutates the task. */
   const [baseOverrides, setBaseOverrides] = useState<Record<string, string>>({})
-  const [editingBase, setEditingBase] = useState<{ worktreeId: string; value: string } | null>(null)
+  const [pickingBase, setPickingBase] = useState<{ worktreeId: string; anchor: DOMRect } | null>(
+    null
+  )
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -152,51 +155,64 @@ export function ReviewView({
                   >
                     ⎇
                   </button>
-                  {editingBase?.worktreeId === repo.worktreeId ? (
-                    <input
-                      autoFocus
-                      className="ml-auto w-28 rounded border border-input bg-background/60 px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case"
-                      value={editingBase.value}
-                      placeholder={recordedBase}
-                      onChange={(e) =>
-                        setEditingBase({ worktreeId: repo.worktreeId, value: e.target.value })
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          const value = editingBase.value.trim()
+                  <button
+                    className={cn(
+                      'ml-auto rounded px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case',
+                      override
+                        ? 'bg-primary/20 text-primary'
+                        : 'bg-accent text-muted-foreground hover:text-foreground'
+                    )}
+                    title={
+                      (override
+                        ? `comparing against '${override}' (view override — task base is '${recordedBase}')`
+                        : `changes compared against merge-base(${baseRef}, HEAD)`) +
+                      '\nclick to pick another ref (compare once or set as base)'
+                    }
+                    onClick={(e) =>
+                      setPickingBase({
+                        worktreeId: repo.worktreeId,
+                        anchor: e.currentTarget.getBoundingClientRect()
+                      })
+                    }
+                  >
+                    vs {baseRef}
+                    {override && ' *'}
+                  </button>
+                  {pickingBase?.worktreeId === repo.worktreeId && (
+                    <BranchPicker
+                      target={{
+                        workspaceId: workspace.id,
+                        repoId: repo.repoId,
+                        worktreeId: repo.worktreeId
+                      }}
+                      current={baseRef}
+                      anchor={pickingBase.anchor}
+                      allowOnce
+                      onPick={async (ref, mode) => {
+                        if (mode === 'set') {
+                          await window.gris.invoke('worktree:setBaseRef', {
+                            workspaceId: workspace.id,
+                            taskId: task.id,
+                            worktreeId: repo.worktreeId,
+                            baseRef: ref
+                          })
+                          // the persisted base is now authoritative — drop any stale lens
                           setBaseOverrides((prev) => {
                             const next = { ...prev }
-                            if (value === '' || value === recordedBase) delete next[repo.worktreeId]
-                            else next[repo.worktreeId] = value
+                            delete next[repo.worktreeId]
                             return next
                           })
-                          setEditingBase(null)
+                        } else {
+                          setBaseOverrides((prev) => {
+                            const next = { ...prev }
+                            if (ref === recordedBase) delete next[repo.worktreeId]
+                            else next[repo.worktreeId] = ref
+                            return next
+                          })
                         }
-                        if (e.key === 'Escape') setEditingBase(null)
                       }}
-                      onBlur={() => setEditingBase(null)}
+                      onClose={() => setPickingBase(null)}
                     />
-                  ) : (
-                    <button
-                      className={cn(
-                        'ml-auto rounded px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case',
-                        override
-                          ? 'bg-primary/20 text-primary'
-                          : 'bg-accent text-muted-foreground hover:text-foreground'
-                      )}
-                      title={
-                        (override
-                          ? `comparing against '${override}' (view override — task base is '${recordedBase}')`
-                          : `changes compared against merge-base(${baseRef}, HEAD)`) +
-                        '\nclick to compare against another ref'
-                      }
-                      onClick={() =>
-                        setEditingBase({ worktreeId: repo.worktreeId, value: baseRef })
-                      }
-                    >
-                      vs {baseRef}
-                      {override && ' *'}
-                    </button>
                   )}
                 </h3>
                 <ul>

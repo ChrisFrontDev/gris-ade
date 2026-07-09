@@ -3,6 +3,7 @@ import type { PendingRemoteOp, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { useAppState } from '../store'
 import { openGitPanel, openReviewTab, openTerminalTab } from '../uiStore'
+import { BranchPicker } from './BranchPicker'
 import { CleanupDialog } from './CleanupDialog'
 
 /** Pending remote-operation approvals for one task. The main process
@@ -72,6 +73,9 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
   const [cleanupTask, setCleanupTask] = useState<TaskRecord | null>(null)
   const [renaming, setRenaming] = useState<{ worktreeId: string; value: string } | null>(null)
   const [renameError, setRenameError] = useState<string | null>(null)
+  const [pickingBase, setPickingBase] = useState<{ worktreeId: string; anchor: DOMRect } | null>(
+    null
+  )
   const active = workspace.tasks.filter((t) => t.status === 'active')
   if (active.length === 0) return null
 
@@ -171,14 +175,45 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                   ) : (
                     <span className="font-mono text-muted-foreground">
                       {worktree.branch}
-                      <span
-                        className="text-muted-foreground/60"
-                        title="base ref — reviews diff against merge-base(base, HEAD)"
+                      <button
+                        className={cn(
+                          'rounded px-0.5 text-muted-foreground/60',
+                          worktree.setupState === 'ready' &&
+                            'hover:bg-accent hover:text-foreground'
+                        )}
+                        disabled={worktree.setupState !== 'ready'}
+                        title="base ref — reviews diff against merge-base(base, HEAD); click to change"
+                        onClick={(e) =>
+                          setPickingBase({
+                            worktreeId: worktree.id,
+                            anchor: e.currentTarget.getBoundingClientRect()
+                          })
+                        }
                       >
                         {' '}
                         ← {worktree.baseRef ?? repo?.baseBranch ?? 'main'}
-                      </span>
+                      </button>
                     </span>
+                  )}
+                  {pickingBase?.worktreeId === worktree.id && (
+                    <BranchPicker
+                      target={{
+                        workspaceId: workspace.id,
+                        repoId: worktree.repoId,
+                        worktreeId: worktree.id
+                      }}
+                      current={worktree.baseRef ?? repo?.baseBranch ?? 'main'}
+                      anchor={pickingBase.anchor}
+                      onPick={async (ref) => {
+                        await window.gris.invoke('worktree:setBaseRef', {
+                          workspaceId: workspace.id,
+                          taskId: task.id,
+                          worktreeId: worktree.id,
+                          baseRef: ref
+                        })
+                      }}
+                      onClose={() => setPickingBase(null)}
+                    />
                   )}
                   {worktree.origin === 'created' && worktree.setupState === 'ready' && !renaming && (
                     <button

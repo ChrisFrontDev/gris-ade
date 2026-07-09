@@ -85,6 +85,11 @@ export interface Actions {
     req: { workspaceId: string; taskId: string; worktreeId: string; branch: string }
     res: void
   }
+  /** Durably change the ref a worktree's review diffs compare against. */
+  'worktree:setBaseRef': {
+    req: { workspaceId: string; taskId: string; worktreeId: string; baseRef: string }
+    res: void
+  }
 
   /** Scoped one-shot execution; command omitted = use each repo's profile command for `kind`. */
   'command:run': {
