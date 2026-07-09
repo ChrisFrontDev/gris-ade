@@ -8,21 +8,23 @@ import {
   activateTab,
   closeTab,
   focusGroup,
+  gridLeaves,
   markTerminalExited,
   moveTab,
   openBrowserTab,
   openKanban,
   openMissionControl,
   openTerminalTab,
+  setGridSizes,
   setPanelWidth,
   setRightPanel,
-  setSplitRatio,
+  splitGroup,
   syncContext,
   tabsForContext,
   togglePanel,
   useUi,
-  type Tab,
-  type TabGroup
+  type GridNode,
+  type Tab
 } from './uiStore'
 import { ResizeHandle } from './components/ResizeHandle'
 import { Sidebar } from './components/Sidebar'
@@ -46,8 +48,7 @@ const TAB_MIME = 'application/x-gris-tab'
 function TabStrip({
   workspace,
   group,
-  split,
-  totalTabs,
+  canSplit,
   contextLabel,
   tabs,
   activeTabId,
@@ -55,10 +56,9 @@ function TabStrip({
   trafficLightInset
 }: {
   workspace: WorkspaceRoot
-  group: TabGroup
-  split: boolean
-  /** visible tabs across all groups — gates the split affordance */
-  totalTabs: number
+  group: string
+  /** the group holds ≥2 tabs, so one can leave into a new pane */
+  canSplit: boolean
   contextLabel?: string
   tabs: Tab[]
   activeTabId?: string
@@ -178,38 +178,113 @@ function TabStrip({
           +
         </button>
       )}
-      {!split && group === 0 && totalTabs > 1 && activeTabId && (
-        <button
-          className="ml-auto shrink-0 rounded-md px-2 py-1 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          title="Split right — move this tab to a second pane (drag tabs between panes)"
-          onClick={() => moveTab(activeTabId, { toGroup: 1 })}
-        >
-          ◫
-        </button>
+      {canSplit && activeTabId && (
+        <span className="ml-auto flex shrink-0 items-center">
+          <button
+            className="rounded-md px-1.5 py-1 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            title="Split right — move this tab into a new pane beside this one"
+            onClick={() => splitGroup(group, 'row')}
+          >
+            ◫
+          </button>
+          <button
+            className="rounded-md px-1.5 py-1 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            title="Split down — move this tab into a new pane below this one"
+            onClick={() => splitGroup(group, 'column')}
+          >
+            ⬓
+          </button>
+        </span>
       )}
     </div>
   )
 }
 
-/** Drags the split ratio between the two editor groups. */
-function SplitDivider({
-  containerRef
+/** Drags the boundary between two adjacent panes of one split container. */
+function GridDivider({
+  containerId,
+  direction,
+  index,
+  sizes
 }: {
-  containerRef: React.RefObject<HTMLDivElement | null>
+  containerId: string
+  direction: 'row' | 'column'
+  index: number
+  sizes: number[]
 }): React.JSX.Element {
+  const drag = useRef<{ start: number; first: number } | null>(null)
+  const horizontal = direction === 'row'
   return (
     <div
-      className="group relative z-10 -mx-[3px] w-[6px] shrink-0 cursor-col-resize touch-none select-none"
-      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-      onPointerMove={(e) => {
-        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-        const rect = containerRef.current?.getBoundingClientRect()
-        if (rect && rect.width > 0) setSplitRatio((e.clientX - rect.left) / rect.width)
+      className={cn(
+        'group relative z-10 shrink-0 touch-none select-none',
+        horizontal ? '-mx-[3px] w-[6px] cursor-col-resize' : '-my-[3px] h-[6px] cursor-row-resize'
+      )}
+      onPointerDown={(e) => {
+        drag.current = { start: horizontal ? e.clientX : e.clientY, first: sizes[index] }
+        e.currentTarget.setPointerCapture(e.pointerId)
       }}
-      onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
+      onPointerMove={(e) => {
+        if (!drag.current) return
+        const rect = e.currentTarget.parentElement?.getBoundingClientRect()
+        if (!rect) return
+        const total = horizontal ? rect.width : rect.height
+        if (total <= 0) return
+        const delta = ((horizontal ? e.clientX : e.clientY) - drag.current.start) / total
+        setGridSizes(containerId, index, drag.current.first + delta)
+      }}
+      onPointerUp={(e) => {
+        drag.current = null
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }}
+      onPointerCancel={() => {
+        drag.current = null
+      }}
     >
-      <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-primary/60 group-active:bg-primary" />
+      <div
+        className={cn(
+          'absolute bg-border transition-colors group-hover:bg-primary/60 group-active:bg-primary',
+          horizontal
+            ? 'inset-y-0 left-1/2 w-px -translate-x-1/2'
+            : 'inset-x-0 top-1/2 h-px -translate-y-1/2'
+        )}
+      />
+    </div>
+  )
+}
+
+/** Recursive editor grid: leaves are panes, splits nest rows/columns. */
+function GridView({
+  node,
+  renderLeaf
+}: {
+  node: GridNode
+  renderLeaf: (groupId: string) => React.JSX.Element
+}): React.JSX.Element {
+  if (node.kind === 'leaf') return renderLeaf(node.id)
+  const horizontal = node.direction === 'row'
+  return (
+    <div className={cn('flex min-h-0 min-w-0 flex-1', !horizontal && 'flex-col')}>
+      {node.children.map((child, i) => (
+        <Fragment key={child.id}>
+          {i > 0 && (
+            <GridDivider
+              containerId={node.id}
+              direction={node.direction}
+              index={i - 1}
+              sizes={node.sizes}
+            />
+          )}
+          <div
+            className="flex min-h-0 min-w-0"
+            style={horizontal ? { width: `${node.sizes[i] * 100}%` } : { height: `${node.sizes[i] * 100}%` }}
+          >
+            <GridView node={child} renderLeaf={renderLeaf} />
+          </div>
+        </Fragment>
+      ))}
     </div>
   )
 }
@@ -221,7 +296,6 @@ export default function App(): React.JSX.Element {
   const ui = useUi()
   const [showWizard, setShowWizard] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
-  const centerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     return window.gris.on(PUSH.ptyExit, ({ id }) => markTerminalExited(id))
@@ -299,9 +373,112 @@ export default function App(): React.JSX.Element {
   // only the selected context's tabs are visible (a task, or the
   // workspace's primary checkouts); anything else falls back to overview
   const visibleTabs = tabsForContext(ui.tabs, workspace.id, task?.id)
-  // the split exists while ANY tab (any context) lives in group 1
-  const split = ui.tabs.some((t) => (ui.groupOf[t.id] ?? 0) === 1)
-  const groups: TabGroup[] = split ? [0, 1] : [0]
+  const leafIds = gridLeaves(ui.grid)
+  const firstLeaf = leafIds[0]
+  const multiPane = leafIds.length > 1
+
+  const renderPane = (g: string): React.JSX.Element => {
+    const groupTabs = visibleTabs.filter((t) => (ui.groupOf[t.id] ?? 'main') === g)
+    const active = groupTabs.find((t) => t.id === ui.activeByGroup[g]) ?? groupTabs[0]
+    const globalCount = ui.tabs.filter((t) => (ui.groupOf[t.id] ?? 'main') === g).length
+    return (
+      <div
+        className={cn(
+          'flex min-h-0 min-w-0 flex-1 flex-col',
+          multiPane && g === ui.focusedGroup && 'ring-1 ring-inset ring-border'
+        )}
+        onMouseDownCapture={() => focusGroup(g)}
+      >
+        <TabStrip
+          workspace={workspace}
+          group={g}
+          canSplit={globalCount > 1}
+          contextLabel={g === firstLeaf ? (task ? task.slug : 'primary') : undefined}
+          tabs={groupTabs}
+          activeTabId={active?.id}
+          onOpenMenu={() => setShowMenu(true)}
+          trafficLightInset={g === firstLeaf && ui.layout.leftCollapsed}
+        />
+        <div className="relative min-h-0 flex-1">
+          {/* overview / review render only when active; terminals, editors
+              and browsers stay mounted (in their group's pane) so their
+              state survives tab switches */}
+          {active && active.kind === 'overview' && (
+            <div className="h-full overflow-y-auto p-4">
+              <WorkspaceView workspace={workspace} state={state} />
+            </div>
+          )}
+          {active &&
+            active.kind === 'review' &&
+            (() => {
+              const reviewTask = workspace.tasks.find((t) => t.id === active.taskId)
+              return reviewTask ? (
+                <ReviewView
+                  workspace={workspace}
+                  task={reviewTask}
+                  onClose={() => closeTab(active.id)}
+                />
+              ) : null
+            })()}
+          {active && active.kind === 'diff' && (
+            <DiffTab workspaceId={active.workspaceId} request={active.request} />
+          )}
+          {active && active.kind === 'mission' && (
+            <div className="h-full overflow-y-auto p-4">
+              <MissionControlView state={state} />
+            </div>
+          )}
+          {active && active.kind === 'transcript' && (
+            <TranscriptTab sessionId={active.sessionId} state={state} />
+          )}
+          {active && active.kind === 'kanban' && (
+            <div className="h-full overflow-y-auto p-4">
+              <KanbanView state={state} />
+            </div>
+          )}
+          {ui.tabs
+            .filter(
+              (t): t is Extract<Tab, { kind: 'terminal' | 'editor' | 'browser' }> =>
+                (t.kind === 'terminal' || t.kind === 'editor' || t.kind === 'browser') &&
+                (ui.groupOf[t.id] ?? 'main') === g
+            )
+            .map((tab) => (
+              <div
+                key={tab.id}
+                className={cn(
+                  'absolute inset-0 bg-term',
+                  tab.kind === 'terminal' && 'p-1',
+                  tab.id !== active?.id && 'invisible'
+                )}
+              >
+                {tab.kind === 'terminal' ? (
+                  <Term ptyId={tab.ptyId} />
+                ) : tab.kind === 'editor' ? (
+                  <EditorTab path={tab.path} />
+                ) : (
+                  <BrowserTab tabId={tab.id} initialUrl={tab.url} />
+                )}
+              </div>
+            ))}
+          {!active && (
+            <div
+              className="flex h-full items-center justify-center text-xs text-muted-foreground"
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes(TAB_MIME)) e.preventDefault()
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                const id = e.dataTransfer.getData(TAB_MIME)
+                if (id) moveTab(id, { toGroup: g })
+              }}
+            >
+              no tabs here in this context — drag one over
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-screen flex-col">
@@ -319,117 +496,8 @@ export default function App(): React.JSX.Element {
           </>
         )}
 
-        <div ref={centerRef} className="flex min-w-0 flex-1">
-          {groups.map((g, i) => {
-            const groupTabs = visibleTabs.filter((t) => (ui.groupOf[t.id] ?? 0) === g)
-            const active = groupTabs.find((t) => t.id === ui.activeByGroup[g]) ?? groupTabs[0]
-            return (
-              <Fragment key={g}>
-                {i > 0 && <SplitDivider containerRef={centerRef} />}
-                <div
-                  className={cn(
-                    'flex min-w-0 flex-col',
-                    split && g === ui.focusedGroup && 'ring-1 ring-inset ring-border'
-                  )}
-                  style={
-                    split
-                      ? { width: `${(g === 0 ? ui.splitRatio : 1 - ui.splitRatio) * 100}%` }
-                      : { flex: 1 }
-                  }
-                  onMouseDownCapture={() => focusGroup(g)}
-                >
-                  <TabStrip
-                    workspace={workspace}
-                    group={g}
-                    split={split}
-                    totalTabs={visibleTabs.length}
-                    contextLabel={g === 0 ? (task ? task.slug : 'primary') : undefined}
-                    tabs={groupTabs}
-                    activeTabId={active?.id}
-                    onOpenMenu={g === 0 ? () => setShowMenu(true) : undefined}
-                    trafficLightInset={g === 0 && ui.layout.leftCollapsed}
-                  />
-                  <div className="relative min-h-0 flex-1">
-                    {/* overview / review render only when active; terminals,
-                        editors and browsers stay mounted (in their group's
-                        pane) so their state survives tab switches */}
-                    {active && active.kind === 'overview' && (
-                      <div className="h-full overflow-y-auto p-4">
-                        <WorkspaceView workspace={workspace} state={state} />
-                      </div>
-                    )}
-                    {active &&
-                      active.kind === 'review' &&
-                      (() => {
-                        const reviewTask = workspace.tasks.find((t) => t.id === active.taskId)
-                        return reviewTask ? (
-                          <ReviewView
-                            workspace={workspace}
-                            task={reviewTask}
-                            onClose={() => closeTab(active.id)}
-                          />
-                        ) : null
-                      })()}
-                    {active && active.kind === 'diff' && (
-                      <DiffTab workspaceId={active.workspaceId} request={active.request} />
-                    )}
-                    {active && active.kind === 'mission' && (
-                      <div className="h-full overflow-y-auto p-4">
-                        <MissionControlView state={state} />
-                      </div>
-                    )}
-                    {active && active.kind === 'transcript' && (
-                      <TranscriptTab sessionId={active.sessionId} state={state} />
-                    )}
-                    {active && active.kind === 'kanban' && (
-                      <div className="h-full overflow-y-auto p-4">
-                        <KanbanView state={state} />
-                      </div>
-                    )}
-                    {ui.tabs
-                      .filter(
-                        (t): t is Extract<Tab, { kind: 'terminal' | 'editor' | 'browser' }> =>
-                          (t.kind === 'terminal' || t.kind === 'editor' || t.kind === 'browser') &&
-                          (ui.groupOf[t.id] ?? 0) === g
-                      )
-                      .map((tab) => (
-                        <div
-                          key={tab.id}
-                          className={cn(
-                            'absolute inset-0 bg-term',
-                            tab.kind === 'terminal' && 'p-1',
-                            tab.id !== active?.id && 'invisible'
-                          )}
-                        >
-                          {tab.kind === 'terminal' ? (
-                            <Term ptyId={tab.ptyId} />
-                          ) : tab.kind === 'editor' ? (
-                            <EditorTab path={tab.path} />
-                          ) : (
-                            <BrowserTab tabId={tab.id} initialUrl={tab.url} />
-                          )}
-                        </div>
-                      ))}
-                    {!active && (
-                      <div
-                        className="flex h-full items-center justify-center text-xs text-muted-foreground"
-                        onDragOver={(e) => {
-                          if (e.dataTransfer.types.includes(TAB_MIME)) e.preventDefault()
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault()
-                          const id = e.dataTransfer.getData(TAB_MIME)
-                          if (id) moveTab(id, { toGroup: g })
-                        }}
-                      >
-                        no tabs here in this context — drag one over
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </Fragment>
-            )
-          })}
+        <div className="flex min-w-0 flex-1">
+          <GridView node={ui.grid} renderLeaf={renderPane} />
         </div>
 
         {!ui.layout.rightCollapsed && (

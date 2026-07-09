@@ -60,8 +60,20 @@ export type Tab =
       taskId?: string
     }
 
-/** VS Code-style editor groups: 0 = left/only pane, 1 = right split pane. */
-export type TabGroup = 0 | 1
+/**
+ * VS Code-style editor grid: a recursive tree of splits. A leaf IS an
+ * editor group (its id is the group id tabs are assigned to); a split node
+ * lays its children out in a row (side by side) or column (stacked), with
+ * per-child fractional sizes. Any leaf can split again in either
+ * direction — no depth or count limit. Leaves whose group loses its last
+ * tab are pruned and single-child splits collapse.
+ */
+export type GridNode =
+  | { id: string; kind: 'leaf' }
+  | { id: string; kind: 'split'; direction: 'row' | 'column'; children: GridNode[]; sizes: number[] }
+
+const MAIN_GROUP = 'main'
+const MIN_PANE_FRACTION = 0.1
 
 interface UiState {
   tabs: Tab[]
@@ -71,15 +83,17 @@ interface UiState {
   /** per-workspace repo group to highlight/expand when the panel opens */
   gitFocus: Record<string, { repoId: string; worktreeId?: string }>
   layout: LayoutState
-  /** tabId → editor group; absent = group 0. The split EXISTS while any
-   *  tab lives in group 1 and dissolves when the last one leaves. */
-  groupOf: Record<string, TabGroup>
+  grid: GridNode
+  /** tabId → editor group (a grid leaf id); absent = the main group */
+  groupOf: Record<string, string>
   /** last active tab per group (activeTabId = the focused group's) */
-  activeByGroup: Partial<Record<TabGroup, string>>
+  activeByGroup: Record<string, string | undefined>
   /** the group new tabs open into and keyboard actions target */
-  focusedGroup: TabGroup
-  /** left pane's share of the center width */
-  splitRatio: number
+  focusedGroup: string
+}
+
+export function gridLeaves(node: GridNode): string[] {
+  return node.kind === 'leaf' ? [node.id] : node.children.flatMap(gridLeaves)
 }
 
 /** Panel sizing/visibility — the one piece of UI state persisted across
@@ -137,14 +151,125 @@ let state: UiState = {
   rightPanel: 'files',
   gitFocus: {},
   layout: loadLayout(),
+  grid: { id: MAIN_GROUP, kind: 'leaf' },
   groupOf: {},
-  activeByGroup: { 0: 'overview' },
-  focusedGroup: 0,
-  splitRatio: 0.5
+  activeByGroup: { [MAIN_GROUP]: 'overview' },
+  focusedGroup: MAIN_GROUP
 }
 
-export function groupOfTab(id: string): TabGroup {
-  return state.groupOf[id] ?? 0
+export function groupOfTab(id: string): string {
+  return state.groupOf[id] ?? MAIN_GROUP
+}
+
+let groupCounter = 0
+
+/** Replace targetLeaf with a split (or extend a same-direction parent). */
+function insertSibling(
+  node: GridNode,
+  targetLeaf: string,
+  newLeaf: GridNode,
+  direction: 'row' | 'column'
+): GridNode {
+  if (node.kind === 'leaf') {
+    if (node.id !== targetLeaf) return node
+    return {
+      id: `split-${++groupCounter}`,
+      kind: 'split',
+      direction,
+      children: [node, newLeaf],
+      sizes: [0.5, 0.5]
+    }
+  }
+  const idx = node.children.findIndex((c) => c.kind === 'leaf' && c.id === targetLeaf)
+  if (idx >= 0 && node.direction === direction) {
+    // same-direction parent: become a sibling, sharing the target's space
+    const children = [...node.children]
+    const sizes = [...node.sizes]
+    const half = sizes[idx] / 2
+    sizes[idx] = half
+    children.splice(idx + 1, 0, newLeaf)
+    sizes.splice(idx + 1, 0, half)
+    return { ...node, children, sizes }
+  }
+  return {
+    ...node,
+    children: node.children.map((c) => insertSibling(c, targetLeaf, newLeaf, direction))
+  }
+}
+
+/** Remove a leaf; collapse single-child splits; renormalize sizes. */
+function removeLeaf(node: GridNode, leafId: string): GridNode | null {
+  if (node.kind === 'leaf') return node.id === leafId ? null : node
+  const children: GridNode[] = []
+  const sizes: number[] = []
+  node.children.forEach((child, i) => {
+    const kept = removeLeaf(child, leafId)
+    if (kept) {
+      children.push(kept)
+      sizes.push(node.sizes[i])
+    }
+  })
+  if (children.length === 0) return null
+  if (children.length === 1) return children[0]
+  const total = sizes.reduce((a, b) => a + b, 0)
+  return { ...node, children, sizes: sizes.map((s) => s / total) }
+}
+
+/** Drop leaves whose group holds no tabs at all (keeping at least one). */
+function pruned(
+  grid: GridNode,
+  tabs: Tab[],
+  groupOf: Record<string, string>
+): { grid: GridNode; groups: Set<string> } {
+  let next = grid
+  for (const leaf of gridLeaves(grid)) {
+    const occupied = tabs.some((t) => (groupOf[t.id] ?? MAIN_GROUP) === leaf)
+    if (!occupied && gridLeaves(next).length > 1) next = removeLeaf(next, leaf) ?? next
+  }
+  return { grid: next, groups: new Set(gridLeaves(next)) }
+}
+
+/** Resize a pair of siblings inside one split container. */
+export function setGridSizes(containerId: string, index: number, first: number): void {
+  const transform = (node: GridNode): GridNode => {
+    if (node.kind === 'leaf') return node
+    if (node.id !== containerId) {
+      return { ...node, children: node.children.map(transform) }
+    }
+    const sizes = [...node.sizes]
+    const pair = sizes[index] + sizes[index + 1]
+    const a = Math.min(pair - MIN_PANE_FRACTION, Math.max(MIN_PANE_FRACTION, first))
+    sizes[index] = a
+    sizes[index + 1] = pair - a
+    return { ...node, sizes }
+  }
+  set({ ...state, grid: transform(state.grid) })
+}
+
+/**
+ * Split a group: its active tab moves into a new leaf beside it (row =
+ * side by side, column = stacked). Needs ≥2 tabs — the source keeps one.
+ */
+export function splitGroup(groupId: string, direction: 'row' | 'column'): void {
+  const tabId = state.activeByGroup[groupId]
+  if (!tabId) return
+  const groupTabs = state.tabs.filter((t) => (state.groupOf[t.id] ?? MAIN_GROUP) === groupId)
+  if (groupTabs.length < 2) return
+  const newId = `g-${++groupCounter}`
+  const grid = insertSibling(state.grid, groupId, { id: newId, kind: 'leaf' }, direction)
+  const remaining = groupTabs.filter((t) => t.id !== tabId)
+  set({
+    ...state,
+    grid,
+    groupOf: { ...state.groupOf, [tabId]: newId },
+    activeByGroup: {
+      ...state.activeByGroup,
+      [groupId]: remaining[remaining.length - 1]?.id,
+      [newId]: tabId
+    },
+    focusedGroup: newId,
+    activeTabId: tabId
+  })
 }
 
 export function setPanelWidth(side: 'left' | 'right', width: number): void {
@@ -220,7 +345,7 @@ export function activateTab(id: string): void {
 }
 
 /** Focus a pane without changing its active tab (click into empty space). */
-export function focusGroup(group: TabGroup): void {
+export function focusGroup(group: string): void {
   if (state.focusedGroup === group) return
   const active = state.activeByGroup[group]
   set({
@@ -228,10 +353,6 @@ export function focusGroup(group: TabGroup): void {
     focusedGroup: group,
     activeTabId: active ?? state.activeTabId
   })
-}
-
-export function setSplitRatio(ratio: number): void {
-  set({ ...state, splitRatio: Math.min(0.8, Math.max(0.2, ratio)) })
 }
 
 /** Append + activate a new tab in the focused group. */
@@ -246,10 +367,11 @@ function openTab(tab: Tab): void {
 }
 
 /**
- * Move a tab: to another group (split view) and/or before another tab in
- * the strip order. Activates the moved tab in its destination group.
+ * Move a tab: to another group (grid pane) and/or before another tab in
+ * the strip order. Activates the moved tab in its destination group; a
+ * source group left empty is pruned from the grid.
  */
-export function moveTab(id: string, opts: { toGroup?: TabGroup; beforeId?: string }): void {
+export function moveTab(id: string, opts: { toGroup?: string; beforeId?: string }): void {
   const tab = state.tabs.find((t) => t.id === id)
   if (!tab || opts.beforeId === id) return
   const group = opts.toGroup ?? groupOfTab(id)
@@ -268,16 +390,18 @@ export function moveTab(id: string, opts: { toGroup?: TabGroup; beforeId?: strin
   // active one, fall back to that group's last remaining tab
   const source = groupOfTab(id)
   if (source !== group && state.activeByGroup[source] === id) {
-    const remaining = tabs.filter((t) => (groupOf[t.id] ?? 0) === source)
+    const remaining = tabs.filter((t) => (groupOf[t.id] ?? MAIN_GROUP) === source)
     activeByGroup[source] = remaining[remaining.length - 1]?.id
   }
 
+  const { grid, groups } = pruned(state.grid, tabs, groupOf)
   set({
     ...state,
     tabs,
+    grid,
     groupOf,
     activeByGroup,
-    focusedGroup: group,
+    focusedGroup: groups.has(group) ? group : gridLeaves(grid)[0],
     activeTabId: id
   })
 }
@@ -474,8 +598,8 @@ export function closeTab(id: string): void {
 
   // fall back within the SAME group, preferring the same context
   // (workspace + task); a workspace-less sibling (overview/mission/board)
-  // is fine too; else the group goes empty (a split dissolves)
-  const inGroup = [...tabs].reverse().filter((t) => (groupOf[t.id] ?? 0) === group)
+  // is fine too; else the group goes empty and its pane is pruned
+  const inGroup = [...tabs].reverse().filter((t) => (groupOf[t.id] ?? MAIN_GROUP) === group)
   const workspaceId = 'workspaceId' in tab ? tab.workspaceId : undefined
   const sibling =
     inGroup.find(
@@ -484,12 +608,16 @@ export function closeTab(id: string): void {
 
   const activeByGroup = { ...state.activeByGroup }
   if (activeByGroup[group] === id) activeByGroup[group] = sibling?.id
-  const splitGone = !tabs.some((t) => (groupOf[t.id] ?? 0) === 1)
-  const focusedGroup = splitGone ? 0 : state.focusedGroup
+
+  const { grid, groups } = pruned(state.grid, tabs, groupOf)
+  const focusedGroup = groups.has(state.focusedGroup)
+    ? state.focusedGroup
+    : gridLeaves(grid)[0]
 
   set({
     ...state,
     tabs,
+    grid,
     groupOf,
     activeByGroup,
     focusedGroup,
