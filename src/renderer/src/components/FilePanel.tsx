@@ -40,8 +40,13 @@ export function FilePanel({
   const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
   const [pinWorkspaceRoot, setPinWorkspaceRoot] = useState(false)
 
-  const readyWorktrees = task?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
-  const pendingWorktrees = (task?.worktrees.length ?? 0) - readyWorktrees.length
+  const ready = task?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
+  // nested layout: a worktree living inside another (monorepo spine) is
+  // reachable through its parent — only top-level worktrees become roots
+  const readyWorktrees = ready.filter(
+    (wt) => !ready.some((other) => other.id !== wt.id && wt.path.startsWith(other.path + '/'))
+  )
+  const pendingWorktrees = (task?.worktrees.length ?? 0) - ready.length
   const taskScoped = readyWorktrees.length > 0 && !pinWorkspaceRoot
   /** the paths whose listings form the top level of the tree */
   const roots = taskScoped ? readyWorktrees.map((wt) => wt.path) : [workspace.path]

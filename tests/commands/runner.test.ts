@@ -59,7 +59,10 @@ describe('scoped command execution', () => {
 
     it('routes a repo target to its ready task worktree, else the primary checkout', () => {
       const [inTask] = resolveTargets(workspace(), { kind: 'repo', repoId: apiRepoId }, task(rootTaskId))
-      expect(inTask.cwd).toBe(join(fixture.root, 'worktrees', 'with-root', 'svc-api'))
+      // monorepo layout: nested inside the root repo's worktree
+      expect(inTask.cwd).toBe(
+        join(fixture.root, 'worktrees', 'with-root', workspace().name, 'svc-api')
+      )
 
       const [outOfTask] = resolveTargets(
         workspace(),
@@ -91,7 +94,9 @@ describe('scoped command execution', () => {
       )
       expect(results).toHaveLength(2)
       const byRepo = Object.fromEntries(results.map((r) => [r.repoId, r]))
-      expect(byRepo[apiRepoId].stdout.trim()).toContain(join('worktrees', 'with-root', 'svc-api'))
+      expect(byRepo[apiRepoId].stdout.trim()).toContain(
+        join('worktrees', 'with-root', workspace().name, 'svc-api')
+      )
       expect(byRepo[webRepoId].stdout.trim()).toContain('svc-web')
       expect(results.every((r) => r.exitCode === 0)).toBe(true)
     })

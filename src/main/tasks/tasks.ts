@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { rmdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type {
   BoardColumn,
   CleanupDecision,
@@ -47,7 +47,7 @@ export async function planTask(
   const repos = await Promise.all(
     repoIds.map(async (repoId): Promise<RepoTaskPlan> => {
       const repo = mustGetRepo(workspace, repoId)
-      const worktreePath = taskWorktreePath(workspace, slug, repo.name)
+      const worktreePath = taskWorktreePath(workspace, slug, repoId, repoIds)
       const pathExists = worktreePathExists(worktreePath)
       return {
         repoId,
@@ -93,7 +93,12 @@ export async function createTask(
       (spec): WorktreeRecord => ({
         id: randomUUID(),
         repoId: spec.repoId,
-        path: taskWorktreePath(workspace, slug, mustGetRepo(workspace, spec.repoId).name),
+        path: taskWorktreePath(
+          workspace,
+          slug,
+          spec.repoId,
+          specs.map((s) => s.repoId)
+        ),
         branch: spec.branch,
         baseRef: spec.baseRef,
         origin: spec.action === 'attach' ? 'attached' : 'created',
@@ -110,12 +115,44 @@ export async function createTask(
   })
 
   const setupStarted = Date.now()
-  await Promise.allSettled(
-    specs.map((spec) => {
-      const worktree = task.worktrees.find((wt) => wt.repoId === spec.repoId)!
-      return executeSpec(workspace, spec, worktree.id, task.id, workspaceId)
-    })
-  )
+  // nested layout: the root repo's worktree is the spine the others live
+  // inside — it must exist first, and if it fails, the nested children
+  // cannot be created (they stay failed with a retry path)
+  const rootSpec = workspace.rootRepoId
+    ? specs.find((s) => s.repoId === workspace.rootRepoId)
+    : undefined
+  const childSpecs = specs.filter((s) => s !== rootSpec)
+  if (rootSpec) {
+    const rootWt = task.worktrees.find((wt) => wt.repoId === rootSpec.repoId)!
+    await executeSpec(workspace, rootSpec, rootWt.id, task.id, workspaceId)
+    if (mustGetWorktree(workspaceId, task.id, rootWt.id).setupState !== 'ready') {
+      update((draft) => {
+        const t = draft.workspaces
+          .find((w) => w.id === workspaceId)
+          ?.tasks.find((x) => x.id === task.id)
+        for (const wt of t?.worktrees ?? []) {
+          if (wt.id !== rootWt.id) {
+            wt.setupState = 'failed'
+            wt.setupError = 'root worktree failed — retry it first, then retry this one'
+          }
+        }
+      })
+    } else {
+      await Promise.allSettled(
+        childSpecs.map((spec) => {
+          const worktree = task.worktrees.find((wt) => wt.repoId === spec.repoId)!
+          return executeSpec(workspace, spec, worktree.id, task.id, workspaceId)
+        })
+      )
+    }
+  } else {
+    await Promise.allSettled(
+      specs.map((spec) => {
+        const worktree = task.worktrees.find((wt) => wt.repoId === spec.repoId)!
+        return executeSpec(workspace, spec, worktree.id, task.id, workspaceId)
+      })
+    )
+  }
 
   update((draft) => {
     const ws = draft.workspaces.find((w) => w.id === workspaceId)
@@ -193,6 +230,16 @@ async function executeSpec(
   }
 }
 
+/** The worktree another one physically nests inside, if any (nested layout). */
+function containingWorktree(
+  task: TaskRecord,
+  worktree: WorktreeRecord
+): WorktreeRecord | undefined {
+  return task.worktrees.find(
+    (other) => other.id !== worktree.id && worktree.path.startsWith(other.path + sep)
+  )
+}
+
 export async function retryWorktree(
   workspaceId: string,
   taskId: string,
@@ -200,6 +247,17 @@ export async function retryWorktree(
   spec: RepoTaskSpec
 ): Promise<void> {
   const workspace = mustGetWorkspace(workspaceId)
+  const task = mustGetTask(workspace, taskId)
+  const record = task.worktrees.find((wt) => wt.id === worktreeId)
+  if (!record) throw new Error(`Unknown worktree: ${worktreeId}`)
+  // nested layout: creating a child inside a missing root would leave a
+  // plain directory where the root worktree must go — refuse early
+  const parent = containingWorktree(task, record)
+  if (parent && parent.setupState !== 'ready') {
+    throw new Error(
+      `This worktree nests inside the ${mustGetRepo(workspace, parent.repoId).name} worktree — retry that one first`
+    )
+  }
   // a retry may change the branch or base — keep the record truthful
   update((draft) => {
     const wt = draft.workspaces
@@ -358,7 +416,12 @@ export async function cleanupTask(
 
   const removedIds = new Set<string>()
 
-  for (const entry of entries) {
+  // nested layout: children live INSIDE the root worktree — delete the
+  // deepest paths first so removing the root never rips a child out from
+  // under git's worktree bookkeeping
+  const ordered = [...entries].sort((a, b) => b.path.length - a.path.length)
+
+  for (const entry of ordered) {
     const decision = decisions[entry.worktreeId] ?? entry.defaultAction
     const repo = mustGetRepo(workspace, entry.repoId)
 
@@ -366,6 +429,27 @@ export async function cleanupTask(
 
     if (decision === 'detach') {
       removedIds.add(entry.worktreeId)
+      continue
+    }
+
+    // a skipped/detached (or delete-failed) worktree still physically
+    // inside this one would be destroyed with it — refuse the removal
+    const nestedSurvivor = task.worktrees.find(
+      (wt) =>
+        wt.id !== entry.worktreeId &&
+        !removedIds.has(wt.id) &&
+        wt.path.startsWith(entry.path + sep)
+    )
+    if (nestedSurvivor) {
+      update((draft) => {
+        const wt = draft.workspaces
+          .find((w) => w.id === workspaceId)
+          ?.tasks.find((t) => t.id === taskId)
+          ?.worktrees.find((x) => x.id === entry.worktreeId)
+        if (wt) {
+          wt.setupError = `not deleted: the ${mustGetRepo(workspace, nestedSurvivor.repoId).name} worktree still lives inside this one`
+        }
+      })
       continue
     }
 
@@ -418,9 +502,32 @@ export async function cleanupTask(
   await refreshGitStatus(workspaceId)
 }
 
-export function taskWorktreePath(workspace: WorkspaceRoot, slug: string, repoName: string): string {
+/**
+ * Where a repo's task worktree lives. When the root repo is in scope the
+ * layout mirrors the monorepo: the root repo's worktree is the task folder's
+ * spine and every other in-scope repo nests INSIDE it at its original
+ * relative path — so docker-compose files, scripts and agents launched at
+ * the task root see the exact topology of the primary checkout. Without the
+ * root repo in scope there is nothing to nest into; worktrees stay flat
+ * siblings under worktrees/<slug>/.
+ */
+export function taskWorktreePath(
+  workspace: WorkspaceRoot,
+  slug: string,
+  repoId: string,
+  inScopeRepoIds: string[]
+): string {
   // always computed from the ORIGINAL workspace root, never a task worktree
-  return join(workspace.path, workspace.worktreesDir, slug, repoName)
+  const taskDir = join(workspace.path, workspace.worktreesDir, slug)
+  const repo = mustGetRepo(workspace, repoId)
+  const rootRepo = workspace.rootRepoId
+    ? workspace.repos.find((r) => r.id === workspace.rootRepoId)
+    : undefined
+  if (rootRepo && repoId === rootRepo.id) return join(taskDir, rootRepo.name)
+  if (rootRepo && inScopeRepoIds.includes(rootRepo.id) && repo.relPath !== '.') {
+    return join(taskDir, rootRepo.name, repo.relPath)
+  }
+  return join(taskDir, repo.name)
 }
 
 function mustGetWorkspace(workspaceId: string): WorkspaceRoot {

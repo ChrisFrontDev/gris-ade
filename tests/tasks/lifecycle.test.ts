@@ -62,10 +62,20 @@ describe('task lifecycle', () => {
     const task = workspace().tasks.find((t) => t.id === taskId)!
     expect(task.worktrees.every((wt) => wt.setupState === 'ready')).toBe(true)
 
-    const rootWt = taskWorktreePath(workspace(), 'add-sso', workspace().name)
-    const apiWt = join(fixture.root, 'worktrees', 'add-sso', 'svc-api')
+    const rootWt = taskWorktreePath(workspace(), 'add-sso', rootRepoId, [rootRepoId, apiRepoId])
+    // monorepo layout: with the root repo in scope, the api worktree nests
+    // INSIDE the root worktree at its original relative path
+    const apiWt = join(rootWt, 'svc-api')
+    expect(task.worktrees.find((wt) => wt.repoId === apiRepoId)!.path).toBe(apiWt)
     expect(existsSync(apiWt)).toBe(true)
     expect((await git(apiWt, 'branch', '--show-current')).trim()).toBe('task/add-sso')
+    // the nested dir is ignored by the root worktree's own gitignore,
+    // so the root worktree stays clean despite containing another repo
+    const ignored = await git(rootWt, 'check-ignore', 'svc-api/').then(
+      () => true,
+      () => false
+    )
+    expect(ignored).toBe(true)
 
     // unselected repo untouched: no worktree dir, still on main
     expect(existsSync(join(fixture.root, 'worktrees', 'add-sso', 'svc-web'))).toBe(false)
@@ -146,7 +156,7 @@ describe('task lifecycle', () => {
 
   it('attaches an externally created worktree and detaches (not deletes) it on cleanup', async () => {
     const webRepo = join(fixture.root, 'svc-web')
-    const attachPath = taskWorktreePath(workspace(), 'external', 'svc-web')
+    const attachPath = taskWorktreePath(workspace(), 'external', webRepoId, [webRepoId])
     await git(webRepo, 'worktree', 'add', '-b', 'task/external', attachPath, 'main')
 
     const plan = await planTask(workspaceId, 'external', [webRepoId])
@@ -218,7 +228,7 @@ describe('task lifecycle', () => {
 
     // attached worktrees are not ours to rename
     const webRepo = join(fixture.root, 'svc-web')
-    const attachPath = taskWorktreePath(workspace(), 'rename-ext', 'svc-web')
+    const attachPath = taskWorktreePath(workspace(), 'rename-ext', webRepoId, [webRepoId])
     await git(webRepo, 'worktree', 'add', '-b', 'task/rename-ext', attachPath, 'main')
     const extTaskId = await createTask(workspaceId, 'RenameExt', 'rename-ext', [
       { repoId: webRepoId, branch: 'task/rename-ext', baseRef: 'main', action: 'attach' }
@@ -227,6 +237,45 @@ describe('task lifecycle', () => {
     await expect(
       renameWorktreeBranch(workspaceId, extTaskId, extWorktree.id, 'task/nope')
     ).rejects.toThrow(/limited to worktrees gris-ade created/)
+  })
+
+  it('nested cleanup refuses to delete the root while a child survives inside it', async () => {
+    const taskId = await createTask(workspaceId, 'Nested clean', 'nested-clean', [
+      { repoId: rootRepoId, branch: 'task/nested-clean', baseRef: 'main', action: 'create' },
+      { repoId: apiRepoId, branch: 'task/nested-clean', baseRef: 'main', action: 'create' }
+    ])
+    const task = workspace().tasks.find((t) => t.id === taskId)!
+    const rootWt = task.worktrees.find((wt) => wt.repoId === rootRepoId)!
+    const apiWt = task.worktrees.find((wt) => wt.repoId === apiRepoId)!
+    expect(apiWt.path.startsWith(rootWt.path)).toBe(true)
+
+    // dirty the CHILD so default cleanup skips it — the root must then
+    // refuse deletion (removing it would destroy the surviving child)
+    await writeFile(join(apiWt.path, 'wip.ts'), 'export {}\n')
+    await cleanupTask(workspaceId, taskId, {}, false)
+
+    let remaining = workspace().tasks.find((t) => t.id === taskId)!
+    expect(remaining.worktrees).toHaveLength(2)
+    expect(existsSync(apiWt.path)).toBe(true)
+    expect(
+      remaining.worktrees.find((wt) => wt.id === rootWt.id)!.setupError
+    ).toMatch(/still lives inside/)
+
+    // explicit full delete: child goes first (deepest path), then the root
+    await cleanupTask(
+      workspaceId,
+      taskId,
+      { [apiWt.id]: 'delete', [rootWt.id]: 'delete' },
+      true
+    )
+    remaining = workspace().tasks.find((t) => t.id === taskId)!
+    expect(remaining.status).toBe('cleaned')
+    expect(existsSync(rootWt.path)).toBe(false)
+    // both repos' worktree registrations are gone
+    expect(await git(fixture.root, 'worktree', 'list')).not.toContain('nested-clean')
+    expect(await git(join(fixture.root, 'svc-api'), 'worktree', 'list')).not.toContain(
+      'nested-clean'
+    )
   })
 
   it('refuses task creation when worktrees_dir is not excluded', async () => {
