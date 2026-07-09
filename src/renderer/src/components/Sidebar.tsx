@@ -298,7 +298,7 @@ function PrimaryGroup({
       </button>
 
       {open && (
-        <div className="ml-2 border-l border-border/40 pl-1">
+        <div className="ml-4 border-l border-border/40 pl-1.5">
           {workspace.repos.map((repo) => {
             const status = state.gitStatus[repo.id]
             return (
@@ -555,7 +555,7 @@ function TaskNode({
       </div>
 
       {open && (
-        <div className="ml-2 border-l border-border/40 pl-1">
+        <div className="ml-4 border-l border-border/40 pl-1.5">
           {task.worktrees.map((worktree) => {
             const repo = workspace.repos.find((r) => r.id === worktree.repoId)
             const repoName = repo?.name ?? worktree.repoId
