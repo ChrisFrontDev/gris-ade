@@ -112,9 +112,10 @@ export interface Actions {
     req: { workspaceId: string; repoId?: string; taskId?: string }
     res: { id: string; cwd: string; label: string }
   }
-  /** Launch an agent CLI inside a task worktree PTY (shimmed PATH, audited). */
+  /** Launch an agent CLI inside a task PTY (shimmed PATH, audited).
+   *  repoId omitted = launch at the task's effective root (multi-repo scope). */
   'agent:spawn': {
-    req: { workspaceId: string; taskId: string; repoId: string; agent: 'claude' | 'codex' }
+    req: { workspaceId: string; taskId: string; repoId?: string; agent: 'claude' | 'codex' }
     res: { id: string; cwd: string; label: string }
   }
   /** Remote git operations the shim blocked for this task (pending approval). */

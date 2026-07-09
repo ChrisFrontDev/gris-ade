@@ -6,26 +6,43 @@ import { markAgentExited, registerAgentSession } from './sessions'
 export type AgentCli = 'claude' | 'codex'
 
 /**
- * Launch an agent CLI inside a task worktree PTY. The strongest boundary is
- * the cwd: the agent starts inside exactly one repo's worktree. The shim
- * PATH audits/gates git; .claude/settings.json was
- * written into the worktree at task creation.
+ * Launch an agent CLI inside a task PTY. The strongest boundary is the cwd:
+ * with a repoId the agent starts inside exactly one repo's worktree; without
+ * one it starts at the task's effective root (the multi-repo scope). The
+ * shim PATH audits/gates git either way — enforcement is env-based, not
+ * cwd-based. .claude/settings.json was written into each worktree at task
+ * creation.
  */
 export async function spawnAgent(
   workspace: WorkspaceRoot,
   taskId: string,
-  repoId: string,
+  repoId: string | undefined,
   agent: AgentCli
 ): Promise<{ id: string; cwd: string; label: string }> {
   const task = workspace.tasks.find((t) => t.id === taskId)
   if (!task) throw new Error(`Unknown task: ${taskId}`)
-  const worktree = task.worktrees.find((wt) => wt.repoId === repoId && wt.setupState === 'ready')
-  if (!worktree) throw new Error('No ready worktree for this repo in the task')
-  const repo = workspace.repos.find((r) => r.id === repoId)
+
+  let cwd: string
+  let worktreeId: string | undefined
+  let label: string
+  if (repoId) {
+    const worktree = task.worktrees.find((wt) => wt.repoId === repoId && wt.setupState === 'ready')
+    if (!worktree) throw new Error('No ready worktree for this repo in the task')
+    const repo = workspace.repos.find((r) => r.id === repoId)
+    cwd = worktree.path
+    worktreeId = worktree.id
+    label = `${agent} · ${repo?.name ?? repoId}`
+  } else {
+    if (!task.worktrees.some((wt) => wt.setupState === 'ready')) {
+      throw new Error('No ready worktree in the task yet')
+    }
+    cwd = task.effectiveRootPath
+    label = `${agent} · ${task.slug} (root)`
+  }
 
   await ensureShims(taskId)
   const { id } = createPty({
-    cwd: worktree.path,
+    cwd,
     shell: agent,
     args: [],
     env: shimEnv(taskId),
@@ -36,8 +53,8 @@ export async function spawnAgent(
     workspaceId: workspace.id,
     taskId,
     repoId,
-    worktreeId: worktree.id,
+    worktreeId,
     agent
   })
-  return { id, cwd: worktree.path, label: `${agent} · ${repo?.name ?? repoId}` }
+  return { id, cwd, label }
 }

@@ -1,0 +1,124 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WorkspaceRoot } from '../../src/shared/types'
+import { INITIAL_APP_STATE } from '../../src/shared/types'
+import { getState, replaceState } from '../../src/main/store'
+
+// hermetic: no real PTY or shim files — capture what spawnAgent asked for
+const createPty = vi.fn((_opts: unknown) => ({ id: `pty-${createPty.mock.calls.length}` }))
+vi.mock('../../src/main/terminal/pty', () => ({
+  createPty: (opts: unknown) => createPty(opts)
+}))
+vi.mock('../../src/main/terminal/shim', () => ({
+  ensureShims: vi.fn(async () => {}),
+  shimEnv: vi.fn(() => ({ PATH: '/shimmed' }))
+}))
+
+import { spawnAgent } from '../../src/main/agents/spawn'
+
+function makeWorkspace(): WorkspaceRoot {
+  return {
+    id: 'ws1',
+    path: '/ws',
+    name: 'ws',
+    worktreesDir: 'worktrees',
+    repos: [
+      {
+        id: 'r1',
+        name: 'svc-api',
+        path: '/ws/svc-api',
+        relPath: 'svc-api',
+        role: 'backend',
+        baseBranch: 'main',
+        commandProfile: {
+          commands: {},
+          cwdMode: 'repo-root' as const,
+          env: {},
+          initSubmodules: false,
+          draft: false
+        },
+        registeredAt: '2026-01-01T00:00:00.000Z'
+      }
+    ],
+    tasks: [
+      {
+        id: 't1',
+        slug: 'add-sso',
+        title: 'Add SSO',
+        repoScopes: { r1: 'in-scope' },
+        worktrees: [
+          {
+            id: 'wt1',
+            repoId: 'r1',
+            path: '/ws/worktrees/add-sso/svc-api',
+            branch: 'task/add-sso',
+            baseRef: 'main',
+            origin: 'created',
+            setupState: 'ready'
+          }
+        ],
+        effectiveRootPath: '/ws/worktrees/add-sso/root',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        status: 'active'
+      }
+    ],
+    detectedUnregistered: [],
+    duplicateGroups: []
+  }
+}
+
+describe('spawnAgent', () => {
+  beforeEach(() => {
+    replaceState(structuredClone(INITIAL_APP_STATE))
+    createPty.mockClear()
+  })
+
+  it('spawns inside a repo worktree when repoId is given', async () => {
+    const ws = makeWorkspace()
+    const result = await spawnAgent(ws, 't1', 'r1', 'claude')
+    expect(result.cwd).toBe('/ws/worktrees/add-sso/svc-api')
+    expect(result.label).toBe('claude · svc-api')
+    expect(createPty).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: '/ws/worktrees/add-sso/svc-api', shell: 'claude' })
+    )
+    expect(getState().agentSessions[0]).toMatchObject({
+      taskId: 't1',
+      repoId: 'r1',
+      worktreeId: 'wt1',
+      status: 'running'
+    })
+  })
+
+  it('spawns at the task root when repoId is omitted', async () => {
+    const ws = makeWorkspace()
+    const result = await spawnAgent(ws, 't1', undefined, 'codex')
+    expect(result.cwd).toBe('/ws/worktrees/add-sso/root')
+    expect(result.label).toBe('codex · add-sso (root)')
+    expect(createPty).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: '/ws/worktrees/add-sso/root', shell: 'codex' })
+    )
+    const session = getState().agentSessions[0]
+    expect(session.repoId).toBeUndefined()
+    expect(session.worktreeId).toBeUndefined()
+    expect(session).toMatchObject({ taskId: 't1', agent: 'codex', status: 'running' })
+  })
+
+  it('refuses a root spawn while no worktree is ready', async () => {
+    const ws = makeWorkspace()
+    ws.tasks[0].worktrees[0].setupState = 'pending'
+    await expect(spawnAgent(ws, 't1', undefined, 'claude')).rejects.toThrow(/no ready worktree/i)
+    expect(createPty).not.toHaveBeenCalled()
+  })
+
+  it('refuses a repo spawn when that repo has no ready worktree', async () => {
+    const ws = makeWorkspace()
+    await expect(spawnAgent(ws, 't1', 'other-repo', 'claude')).rejects.toThrow(
+      /no ready worktree/i
+    )
+  })
+
+  it('rejects an unknown task', async () => {
+    await expect(spawnAgent(makeWorkspace(), 'nope', undefined, 'claude')).rejects.toThrow(
+      /unknown task/i
+    )
+  })
+})

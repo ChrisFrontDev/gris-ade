@@ -196,8 +196,9 @@ export interface AgentSessionRecord {
   id: string
   workspaceId: string
   taskId: string
-  repoId: string
-  worktreeId: string
+  /** absent = the agent was launched at the task's effective root, not in one repo */
+  repoId?: string
+  worktreeId?: string
   agent: 'claude' | 'codex'
   status: 'running' | 'exited'
   exitCode?: number

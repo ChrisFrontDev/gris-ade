@@ -452,7 +452,10 @@ function SessionRow({
   hasTab: boolean
 }): React.JSX.Element {
   const ws = state.workspaces.find((w) => w.id === session.workspaceId)
-  const repoName = ws?.repos.find((r) => r.id === session.repoId)?.name ?? session.repoId
+  // no repoId = the agent runs at the task's effective root, not in one repo
+  const repoName = session.repoId
+    ? (ws?.repos.find((r) => r.id === session.repoId)?.name ?? session.repoId)
+    : 'root'
   const task = ws?.tasks.find((t) => t.id === session.taskId)
   const runtimeMs =
     (session.endedAt ? new Date(session.endedAt).getTime() : Date.now()) -

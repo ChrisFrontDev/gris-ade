@@ -143,8 +143,9 @@ function WorkspaceSection({
 
   async function spawnAgent(
     taskId: string,
-    repoId: string,
-    repoName: string,
+    // repoId omitted = launch at the task's effective root
+    repoId: string | undefined,
+    repoName: string | undefined,
     agent: 'claude' | 'codex'
   ): Promise<void> {
     // launching an agent pulls its task into focus
@@ -434,13 +435,14 @@ function TaskNode({
   onOpenTerminal: (repoId: string, repoName: string, taskId?: string) => Promise<void>
   onSpawnAgent: (
     taskId: string,
-    repoId: string,
-    repoName: string,
+    repoId: string | undefined,
+    repoName: string | undefined,
     agent: 'claude' | 'codex'
   ) => Promise<void>
 }): React.JSX.Element {
   const anyFailed = task.worktrees.some((wt) => wt.setupState === 'failed')
   const anyPending = task.worktrees.some((wt) => wt.setupState === 'pending')
+  const anyReady = task.worktrees.some((wt) => wt.setupState === 'ready')
   const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
 
   return (
@@ -478,6 +480,38 @@ function TaskNode({
           {task.slug}
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
+          {anyReady &&
+            (['claude', 'codex'] as const).map((agent) => (
+              <button
+                key={agent}
+                className="rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                title={
+                  (agent === 'claude'
+                    ? 'Start claude at the task root (multi-repo scope; shimmed PATH, audited, remote git blocked)'
+                    : 'Start codex at the task root — enforcement is ADVISORY: codex relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim') +
+                  `\n${task.effectiveRootPath}`
+                }
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void onSpawnAgent(task.id, undefined, undefined, agent)
+                }}
+              >
+                ▶ {agent}
+              </button>
+            ))}
+          <button
+            className="rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            title={`Open the task root in Finder or a configured app\n${task.effectiveRootPath}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              setOpenMenu({
+                path: task.effectiveRootPath,
+                anchor: e.currentTarget.getBoundingClientRect()
+              })
+            }}
+          >
+            ⋯
+          </button>
           <button
             className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
             title="Review this task's diffs"
@@ -590,14 +624,14 @@ function TaskNode({
               </div>
             )
           })}
-          {openMenu && (
-            <OpenInMenu
-              path={openMenu.path}
-              anchor={openMenu.anchor}
-              onClose={() => setOpenMenu(null)}
-            />
-          )}
         </div>
+      )}
+      {openMenu && (
+        <OpenInMenu
+          path={openMenu.path}
+          anchor={openMenu.anchor}
+          onClose={() => setOpenMenu(null)}
+        />
       )}
     </div>
   )
