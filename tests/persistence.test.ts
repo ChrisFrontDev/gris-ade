@@ -63,6 +63,40 @@ describe('persistence strips transient state', () => {
     ])
   })
 
+  it('task board placements persist (they live inside workspaces)', async () => {
+    const state: AppState = structuredClone(INITIAL_APP_STATE)
+    state.workspaces.push({
+      id: 'ws1',
+      path: '/ws',
+      name: 'ws',
+      worktreesDir: 'worktrees',
+      repos: [],
+      tasks: [
+        {
+          id: 't1',
+          slug: 's',
+          title: 'T',
+          repoScopes: {},
+          worktrees: [],
+          effectiveRootPath: '/ws',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'active',
+          board: { column: 'in-review', derivedAtSet: 'backlog', setAt: '2026-01-02T00:00:00.000Z' }
+        }
+      ],
+      detectedUnregistered: [],
+      duplicateGroups: []
+    })
+
+    await persistNow(state)
+    const loaded = await loadPersistedState()
+    expect(loaded.workspaces[0].tasks[0].board).toEqual({
+      column: 'in-review',
+      derivedAtSet: 'backlog',
+      setAt: '2026-01-02T00:00:00.000Z'
+    })
+  })
+
   it('state files written before openTargets existed load with an empty list', async () => {
     const state = structuredClone(INITIAL_APP_STATE) as Partial<AppState>
     delete state.openTargets

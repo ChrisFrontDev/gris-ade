@@ -2,7 +2,13 @@ import { useState } from 'react'
 import type { AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
-import { openGitPanel, openMissionControl, openReviewTab, openTerminalTab } from '../uiStore'
+import {
+  openGitPanel,
+  openKanban,
+  openMissionControl,
+  openReviewTab,
+  openTerminalTab
+} from '../uiStore'
 import { OpenInMenu } from './OpenInMenu'
 
 /**
@@ -54,6 +60,13 @@ export function Sidebar({
               onClick={openMissionControl}
             >
               ◎
+            </button>
+            <button
+              className="rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="Kanban board — tasks across workspaces (⌘⇧K)"
+              onClick={openKanban}
+            >
+              ▦
             </button>
             <button
               className="rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"

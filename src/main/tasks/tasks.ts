@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { rmdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type {
+  BoardColumn,
   CleanupDecision,
   CleanupPlanEntry,
   RepoTaskPlan,
@@ -10,6 +11,7 @@ import type {
   WorkspaceRoot,
   WorktreeRecord
 } from '@shared/types'
+import { deriveColumn } from '@shared/board'
 import { isGeneratedPath } from '@shared/generated'
 import { writeAgentSettings } from '../agents/instructions'
 import { renderClaudeSettings } from '../agents/permissions'
@@ -283,6 +285,40 @@ export async function setWorktreeBaseRef(
     if (wt) wt.baseRef = ref
   })
   await refreshGitStatus(workspaceId)
+}
+
+/**
+ * Pin a task to a kanban column (null clears the pin). Main computes
+ * derivedAtSet itself from the authoritative transient state — the pin
+ * auto-releases the moment the derived column moves (see shared/board.ts).
+ */
+export function setTaskBoardColumn(
+  workspaceId: string,
+  taskId: string,
+  column: BoardColumn | null
+): void {
+  const workspace = mustGetWorkspace(workspaceId)
+  const task = mustGetTask(workspace, taskId)
+  if (task.status !== 'active') throw new Error('Only active tasks can be placed on the board')
+  update((draft) => {
+    const t = draft.workspaces
+      .find((w) => w.id === workspaceId)
+      ?.tasks.find((x) => x.id === taskId)
+    if (!t) return
+    if (column === null) {
+      t.board = undefined
+      return
+    }
+    const derived = deriveColumn(t, {
+      worktreeGitStatus: draft.worktreeGitStatus,
+      agentSessions: draft.agentSessions
+    })
+    // dropping a card back on its derived column means "no opinion" — unpin
+    t.board =
+      column === derived
+        ? undefined
+        : { column, derivedAtSet: derived, setAt: new Date().toISOString() }
+  })
 }
 
 export async function cleanupPlan(

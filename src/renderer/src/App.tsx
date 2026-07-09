@@ -9,6 +9,7 @@ import {
   closeTab,
   markTerminalExited,
   openBrowserTab,
+  openKanban,
   openMissionControl,
   openTerminalTab,
   setRightPanel,
@@ -28,6 +29,7 @@ import { EditorTab } from './components/EditorTab'
 import { DiffTab } from './components/DiffTab'
 import { TranscriptTab } from './components/TranscriptTab'
 import { GitPanel } from './components/GitPanel'
+import { KanbanView } from './screens/KanbanView'
 import { MissionControlView } from './screens/MissionControlView'
 import { ReviewView } from './screens/ReviewView'
 import { WorkspaceView } from './screens/WorkspaceView'
@@ -152,7 +154,11 @@ export default function App(): React.JSX.Element {
       } else if (e.key.toLowerCase() === 'g' && e.shiftKey) {
         e.preventDefault()
         setRightPanel('git')
-      } else if (e.key === 'k') {
+      } else if (e.key.toLowerCase() === 'k' && e.shiftKey) {
+        // must be checked BEFORE the bare-k launcher or ⌘⇧K gets swallowed
+        e.preventDefault()
+        openKanban()
+      } else if (e.key === 'k' && !e.shiftKey) {
         e.preventDefault()
         setShowMenu((v) => !v)
       }
@@ -232,6 +238,11 @@ export default function App(): React.JSX.Element {
             )}
             {activeTab.kind === 'transcript' && (
               <TranscriptTab sessionId={activeTab.sessionId} state={state} />
+            )}
+            {activeTab.kind === 'kanban' && (
+              <div className="h-full overflow-y-auto p-4">
+                <KanbanView state={state} />
+              </div>
             )}
             {/* ALL workspaces' persistent tabs stay mounted (terminals keep
                 running in the background); only the active workspace's

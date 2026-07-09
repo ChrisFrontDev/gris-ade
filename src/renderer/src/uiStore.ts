@@ -19,6 +19,7 @@ export interface GitDiffRequest {
 export type Tab =
   | { id: 'overview'; kind: 'overview'; label: string }
   | { id: 'mission'; kind: 'mission'; label: string }
+  | { id: 'kanban'; kind: 'kanban'; label: string }
   | { id: string; kind: 'review'; label: string; taskId: string; workspaceId: string }
   | {
       id: string
@@ -113,7 +114,7 @@ function taskOf(tab: Tab): string | undefined {
  *  checkouts (taskId undefined). Overview + mission control are shared. */
 export function tabsForContext(tabs: Tab[], workspaceId: string, taskId?: string): Tab[] {
   return tabs.filter((t) => {
-    if (t.kind === 'overview' || t.kind === 'mission') return true
+    if (t.kind === 'overview' || t.kind === 'mission' || t.kind === 'kanban') return true
     if (t.workspaceId !== workspaceId) return false
     return taskOf(t) === taskId
   })
@@ -195,6 +196,19 @@ export function openDiffTab(
     })
   } else {
     activateTab(id)
+  }
+}
+
+/** Cross-workspace singleton, like mission control — closable. */
+export function openKanban(): void {
+  if (!state.tabs.some((t) => t.id === 'kanban')) {
+    set({
+      ...state,
+      tabs: [...state.tabs, { id: 'kanban', kind: 'kanban', label: 'board' }],
+      activeTabId: 'kanban'
+    })
+  } else {
+    activateTab('kanban')
   }
 }
 

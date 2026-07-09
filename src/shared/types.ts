@@ -84,6 +84,17 @@ export interface WorktreeRecord {
 export type RepoScope = 'in-scope' | 'out-of-scope'
 
 /** A task-level linked worktree set spanning one or more repos. */
+export type BoardColumn = 'backlog' | 'in-progress' | 'in-review' | 'done'
+
+/** Manual kanban placement. Wins over the derived column only while the
+ *  derived column still equals what it was when the user dragged — when
+ *  live state materially changes, the signal wins again. */
+export interface BoardPlacement {
+  column: BoardColumn
+  derivedAtSet: BoardColumn
+  setAt: string
+}
+
 export interface TaskRecord {
   id: string
   slug: string
@@ -97,6 +108,8 @@ export interface TaskRecord {
   /** wall-clock ms to create/attach every worktree — the PRD setup-time metric */
   setupDurationMs?: number
   status: 'active' | 'archived' | 'cleaned'
+  /** manual kanban pin; absent = fully derived (see shared/board.ts) */
+  board?: BoardPlacement
 }
 
 export interface WorkspaceRoot {

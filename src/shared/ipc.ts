@@ -1,6 +1,7 @@
 import type {
   AgentSessionHistoryEntry,
   AppState,
+  BoardColumn,
   CleanupDecision,
   CleanupPlanEntry,
   CommandProfile,
@@ -82,6 +83,11 @@ export interface Actions {
   /** Select the working context: a task (tabs/git follow it) or, with
    *  taskId omitted, the workspace's primary checkouts. */
   'task:setActive': { req: { workspaceId: string; taskId?: string }; res: void }
+  /** Pin a task to a kanban column; null clears the manual placement. */
+  'task:setBoardColumn': {
+    req: { workspaceId: string; taskId: string; column: BoardColumn | null }
+    res: void
+  }
   /** Rename a task branch (created worktrees only). */
   'worktree:renameBranch': {
     req: { workspaceId: string; taskId: string; worktreeId: string; branch: string }

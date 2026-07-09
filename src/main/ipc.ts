@@ -34,6 +34,7 @@ import {
   planTask,
   renameWorktreeBranch,
   retryWorktree,
+  setTaskBoardColumn,
   setWorktreeBaseRef
 } from './tasks/tasks'
 
@@ -109,6 +110,9 @@ export function registerIpcHandlers(): void {
   handle('task:cleanupPlan', ({ workspaceId, taskId }) => cleanupPlan(workspaceId, taskId))
   handle('task:cleanup', ({ workspaceId, taskId, decisions, deleteBranches }) =>
     cleanupTask(workspaceId, taskId, decisions, deleteBranches)
+  )
+  handle('task:setBoardColumn', ({ workspaceId, taskId, column }) =>
+    setTaskBoardColumn(workspaceId, taskId, column)
   )
   handle('task:excludeWorktreesDir', ({ workspaceId, mode }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
