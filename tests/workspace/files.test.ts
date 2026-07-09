@@ -61,6 +61,25 @@ describe('listDir over task worktrees', () => {
     expect(secret?.ignored).toBe(true)
   })
 
+  it("does not dim the ROOT repo's worktree via the primary .gitignore's worktrees/ rule", async () => {
+    // the exact reported bug: the root repo's own worktree lives UNDER
+    // worktrees/, which the primary checkout gitignores — its files must
+    // still be evaluated inside the worktree, where they are not ignored
+    const rootRepoId = await registerRepo(workspaceId, fixture.root, 'root')
+    const taskId = await createTask(workspaceId, 'Root files', 'root-files', [
+      { repoId: rootRepoId, branch: 'task/root-files', baseRef: 'main', action: 'create' }
+    ])
+    const task = workspace().tasks.find((t) => t.id === taskId)!
+    const rootWt = task.worktrees[0]
+    expect(rootWt.setupState).toBe('ready')
+
+    const entries = await listDir(workspace(), rootWt.path)
+    const byName = new Map(entries.map((e) => [e.name, e]))
+    expect(byName.get('README.md')?.ignored).toBe(false)
+    expect(byName.get('docker-compose.yml')?.ignored).toBe(false)
+    expect(byName.get('.gitignore')?.ignored).toBe(false)
+  })
+
   it('flags worktree roots as repo roots with the owning repo', async () => {
     const parent = join(fixture.root, 'worktrees', 'files-test')
     const entries = await listDir(workspace(), parent)
