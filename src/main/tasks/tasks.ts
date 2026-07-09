@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { rmdir } from 'node:fs/promises'
+import { readdir, rmdir } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import type {
   BoardColumn,
@@ -212,8 +212,10 @@ async function executeSpec(
         throw new Error(`${worktree.path} is not a worktree of ${repo.name}`)
       }
     } else if (spec.action === 'reuse-branch') {
+      await removeEmptyDirArtifact(worktree.path)
       await addWorktreeExistingBranch(repo.path, worktree.path, spec.branch)
     } else {
+      await removeEmptyDirArtifact(worktree.path)
       if (worktreePathExists(worktree.path)) {
         throw new Error(`Path already exists: ${worktree.path} — pick a different path or attach`)
       }
@@ -238,6 +240,21 @@ function containingWorktree(
   return task.worktrees.find(
     (other) => other.id !== worktree.id && worktree.path.startsWith(other.path + sep)
   )
+}
+
+/**
+ * A stale gitlink in the ROOT repo (a nested repo once `git add`ed by
+ * accident) materializes as an EMPTY directory when the root worktree is
+ * checked out — exactly where a nested child worktree must go. An empty
+ * dir holds no work; clear it instead of failing the child.
+ */
+async function removeEmptyDirArtifact(path: string): Promise<void> {
+  try {
+    const entries = await readdir(path)
+    if (entries.length === 0) await rmdir(path)
+  } catch {
+    // missing, or a file — the regular precheck/git handles those
+  }
 }
 
 export async function retryWorktree(

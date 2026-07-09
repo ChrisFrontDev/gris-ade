@@ -278,6 +278,29 @@ describe('task lifecycle', () => {
     )
   })
 
+  it('nested creation survives a stale gitlink on the base branch (empty-dir artifact)', async () => {
+    // reproduce the accidental `git add <nested-repo>` gitlink: force-add
+    // svc-api as a 160000 entry on the root repo's main branch — the root
+    // worktree checkout then materializes it as an EMPTY directory exactly
+    // where the nested child worktree must go
+    await git(fixture.root, 'add', '-f', 'svc-api')
+    await git(fixture.root, 'commit', '-m', 'accidental gitlink')
+
+    try {
+      const taskId = await createTask(workspaceId, 'Gitlink', 'gitlink-task', [
+        { repoId: rootRepoId, branch: 'task/gitlink-task', baseRef: 'main', action: 'create' },
+        { repoId: apiRepoId, branch: 'task/gitlink-task', baseRef: 'main', action: 'create' }
+      ])
+      const task = workspace().tasks.find((t) => t.id === taskId)!
+      expect(task.worktrees.every((wt) => wt.setupState === 'ready')).toBe(true)
+      const apiWt = task.worktrees.find((wt) => wt.repoId === apiRepoId)!
+      expect(existsSync(join(apiWt.path, 'README.md'))).toBe(true)
+    } finally {
+      await git(fixture.root, 'rm', '--cached', 'svc-api')
+      await git(fixture.root, 'commit', '-m', 'drop gitlink')
+    }
+  })
+
   it('refuses task creation when worktrees_dir is not excluded', async () => {
     const bare = await makeMonuLikeWorkspace(['svc-x'])
     try {
