@@ -20,10 +20,12 @@ import { OpenInMenu } from './OpenInMenu'
 function WorkspaceMenu({
   workspace,
   anchor,
+  onNewTask,
   onClose
 }: {
   workspace: WorkspaceRoot
   anchor: DOMRect
+  onNewTask: () => void
   onClose: () => void
 }): React.JSX.Element {
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -46,6 +48,17 @@ function WorkspaceMenu({
         <p className="truncate px-2 py-1 font-mono text-[9px] text-muted-foreground" title={workspace.path}>
           {workspace.path}
         </p>
+        <button
+          className={row}
+          title="New task with linked worktrees in this workspace"
+          onClick={() => {
+            // the wizard reads the ACTIVE workspace — switch first
+            void activate().then(onNewTask)
+            onClose()
+          }}
+        >
+          + New task…
+        </button>
         <button
           className={row}
           onClick={() => {
@@ -187,6 +200,7 @@ export function Sidebar({
                 else void window.gris.invoke('workspace:setActive', { workspaceId: workspace.id })
               }}
               onChevron={() => toggleExpand(workspace.id)}
+              onNewTask={onNewTask}
             />
           )
         })}
@@ -205,7 +219,8 @@ function WorkspaceSection({
   isActive,
   expanded,
   onSelect,
-  onChevron
+  onChevron,
+  onNewTask
 }: {
   workspace: WorkspaceRoot
   state: AppState
@@ -213,6 +228,7 @@ function WorkspaceSection({
   expanded: boolean
   onSelect: () => void
   onChevron: () => void
+  onNewTask: () => void
 }): React.JSX.Element {
   /** per-node expand overrides; without one, active-workspace nodes are open */
   const [nodeOverrides, setNodeOverrides] = useState<Record<string, boolean>>({})
@@ -304,7 +320,12 @@ function WorkspaceSection({
         </button>
       </div>
       {wsMenu && (
-        <WorkspaceMenu workspace={workspace} anchor={wsMenu} onClose={() => setWsMenu(null)} />
+        <WorkspaceMenu
+          workspace={workspace}
+          anchor={wsMenu}
+          onNewTask={onNewTask}
+          onClose={() => setWsMenu(null)}
+        />
       )}
 
       {expanded && (
