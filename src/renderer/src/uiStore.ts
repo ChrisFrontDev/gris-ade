@@ -60,6 +60,9 @@ export type Tab =
       taskId?: string
     }
 
+/** VS Code-style editor groups: 0 = left/only pane, 1 = right split pane. */
+export type TabGroup = 0 | 1
+
 interface UiState {
   tabs: Tab[]
   activeTabId: string
@@ -68,6 +71,15 @@ interface UiState {
   /** per-workspace repo group to highlight/expand when the panel opens */
   gitFocus: Record<string, { repoId: string; worktreeId?: string }>
   layout: LayoutState
+  /** tabId → editor group; absent = group 0. The split EXISTS while any
+   *  tab lives in group 1 and dissolves when the last one leaves. */
+  groupOf: Record<string, TabGroup>
+  /** last active tab per group (activeTabId = the focused group's) */
+  activeByGroup: Partial<Record<TabGroup, string>>
+  /** the group new tabs open into and keyboard actions target */
+  focusedGroup: TabGroup
+  /** left pane's share of the center width */
+  splitRatio: number
 }
 
 /** Panel sizing/visibility — the one piece of UI state persisted across
@@ -124,7 +136,15 @@ let state: UiState = {
   activeTabId: 'overview',
   rightPanel: 'files',
   gitFocus: {},
-  layout: loadLayout()
+  layout: loadLayout(),
+  groupOf: {},
+  activeByGroup: { 0: 'overview' },
+  focusedGroup: 0,
+  splitRatio: 0.5
+}
+
+export function groupOfTab(id: string): TabGroup {
+  return state.groupOf[id] ?? 0
 }
 
 export function setPanelWidth(side: 'left' | 'right', width: number): void {
@@ -188,17 +208,84 @@ export function tabsForContext(tabs: Tab[], workspaceId: string, taskId?: string
 }
 
 export function activateTab(id: string): void {
-  if (state.tabs.some((t) => t.id === id)) set({ ...state, activeTabId: id })
+  const tab = state.tabs.find((t) => t.id === id)
+  if (!tab) return
+  const group = groupOfTab(id)
+  set({
+    ...state,
+    activeTabId: id,
+    focusedGroup: group,
+    activeByGroup: { ...state.activeByGroup, [group]: id }
+  })
+}
+
+/** Focus a pane without changing its active tab (click into empty space). */
+export function focusGroup(group: TabGroup): void {
+  if (state.focusedGroup === group) return
+  const active = state.activeByGroup[group]
+  set({
+    ...state,
+    focusedGroup: group,
+    activeTabId: active ?? state.activeTabId
+  })
+}
+
+export function setSplitRatio(ratio: number): void {
+  set({ ...state, splitRatio: Math.min(0.8, Math.max(0.2, ratio)) })
+}
+
+/** Append + activate a new tab in the focused group. */
+function openTab(tab: Tab): void {
+  set({
+    ...state,
+    tabs: [...state.tabs, tab],
+    activeTabId: tab.id,
+    groupOf: { ...state.groupOf, [tab.id]: state.focusedGroup },
+    activeByGroup: { ...state.activeByGroup, [state.focusedGroup]: tab.id }
+  })
+}
+
+/**
+ * Move a tab: to another group (split view) and/or before another tab in
+ * the strip order. Activates the moved tab in its destination group.
+ */
+export function moveTab(id: string, opts: { toGroup?: TabGroup; beforeId?: string }): void {
+  const tab = state.tabs.find((t) => t.id === id)
+  if (!tab || opts.beforeId === id) return
+  const group = opts.toGroup ?? groupOfTab(id)
+
+  let tabs = state.tabs
+  if (opts.beforeId !== undefined || opts.toGroup !== undefined) {
+    tabs = tabs.filter((t) => t.id !== id)
+    const at = opts.beforeId ? tabs.findIndex((t) => t.id === opts.beforeId) : -1
+    if (at >= 0) tabs = [...tabs.slice(0, at), tab, ...tabs.slice(at)]
+    else tabs = [...tabs, tab]
+  }
+
+  const groupOf = { ...state.groupOf, [id]: group }
+  const activeByGroup = { ...state.activeByGroup, [group]: id }
+  // the source group may keep its own active tab; if the moved tab WAS its
+  // active one, fall back to that group's last remaining tab
+  const source = groupOfTab(id)
+  if (source !== group && state.activeByGroup[source] === id) {
+    const remaining = tabs.filter((t) => (groupOf[t.id] ?? 0) === source)
+    activeByGroup[source] = remaining[remaining.length - 1]?.id
+  }
+
+  set({
+    ...state,
+    tabs,
+    groupOf,
+    activeByGroup,
+    focusedGroup: group,
+    activeTabId: id
+  })
 }
 
 export function openReviewTab(workspaceId: string, taskId: string, label: string): void {
   const id = `review:${taskId}`
   if (!state.tabs.some((t) => t.id === id)) {
-    set({
-      ...state,
-      tabs: [...state.tabs, { id, kind: 'review', label, taskId, workspaceId }],
-      activeTabId: id
-    })
+    openTab({ id, kind: 'review', label, taskId, workspaceId })
   } else {
     activateTab(id)
   }
@@ -254,21 +341,14 @@ export function openDiffTab(
       ? `${name} @ ${request.source.sha.slice(0, 7)}`
       : `${name} · ${request.source.staged ? 'staged' : 'changes'}`
   if (!state.tabs.some((t) => t.id === id)) {
-    set({
-      ...state,
-      tabs: [
-        ...state.tabs,
-        {
-          id,
-          kind: 'diff',
-          label,
-          workspaceId,
-          taskId: contextTask(workspaceId, taskId),
-          repoName,
-          request
-        }
-      ],
-      activeTabId: id
+    openTab({
+      id,
+      kind: 'diff',
+      label,
+      workspaceId,
+      taskId: contextTask(workspaceId, taskId),
+      repoName,
+      request
     })
   } else {
     activateTab(id)
@@ -278,11 +358,7 @@ export function openDiffTab(
 /** Cross-workspace singleton, like mission control — closable. */
 export function openKanban(): void {
   if (!state.tabs.some((t) => t.id === 'kanban')) {
-    set({
-      ...state,
-      tabs: [...state.tabs, { id: 'kanban', kind: 'kanban', label: 'board' }],
-      activeTabId: 'kanban'
-    })
+    openTab({ id: 'kanban', kind: 'kanban', label: 'board' })
   } else {
     activateTab('kanban')
   }
@@ -291,11 +367,7 @@ export function openKanban(): void {
 /** Cross-workspace singleton, like the overview — but closable. */
 export function openMissionControl(): void {
   if (!state.tabs.some((t) => t.id === 'mission')) {
-    set({
-      ...state,
-      tabs: [...state.tabs, { id: 'mission', kind: 'mission', label: 'mission control' }],
-      activeTabId: 'mission'
-    })
+    openTab({ id: 'mission', kind: 'mission', label: 'mission control' })
   } else {
     activateTab('mission')
   }
@@ -306,23 +378,15 @@ export function openTerminalTab(
   session: { id: string; label: string; cwd: string; repoName?: string },
   taskId?: string
 ): void {
-  const id = `term:${session.id}`
-  set({
-    ...state,
-    tabs: [
-      ...state.tabs,
-      {
-        id,
-        kind: 'terminal',
-        label: session.label,
-        ptyId: session.id,
-        cwd: session.cwd,
-        repoName: session.repoName,
-        workspaceId,
-        taskId: contextTask(workspaceId, taskId)
-      }
-    ],
-    activeTabId: id
+  openTab({
+    id: `term:${session.id}`,
+    kind: 'terminal',
+    label: session.label,
+    ptyId: session.id,
+    cwd: session.cwd,
+    repoName: session.repoName,
+    workspaceId,
+    taskId: contextTask(workspaceId, taskId)
   })
 }
 
@@ -334,22 +398,14 @@ export function openFileTab(
 ): void {
   const id = `file:${workspaceId}:${path}`
   if (!state.tabs.some((t) => t.id === id)) {
-    const label = path.split('/').pop() ?? path
-    set({
-      ...state,
-      tabs: [
-        ...state.tabs,
-        {
-          id,
-          kind: 'editor',
-          label,
-          path,
-          repoName,
-          workspaceId,
-          taskId: contextTask(workspaceId, taskId)
-        }
-      ],
-      activeTabId: id
+    openTab({
+      id,
+      kind: 'editor',
+      label: path.split('/').pop() ?? path,
+      path,
+      repoName,
+      workspaceId,
+      taskId: contextTask(workspaceId, taskId)
     })
   } else {
     activateTab(id)
@@ -365,20 +421,13 @@ export function openTranscriptTab(
 ): void {
   const id = `transcript:${sessionId}`
   if (!state.tabs.some((t) => t.id === id)) {
-    set({
-      ...state,
-      tabs: [
-        ...state.tabs,
-        {
-          id,
-          kind: 'transcript',
-          label,
-          sessionId,
-          workspaceId,
-          taskId: contextTask(workspaceId, taskId)
-        }
-      ],
-      activeTabId: id
+    openTab({
+      id,
+      kind: 'transcript',
+      label,
+      sessionId,
+      workspaceId,
+      taskId: contextTask(workspaceId, taskId)
     })
   } else {
     activateTab(id)
@@ -402,14 +451,7 @@ export function openBrowserTab(workspaceId: string, url: string, taskId?: string
   } catch {
     label = url
   }
-  set({
-    ...state,
-    tabs: [
-      ...state.tabs,
-      { id, kind: 'browser', label, url, workspaceId, taskId: contextTask(workspaceId, taskId) }
-    ],
-    activeTabId: id
-  })
+  openTab({ id, kind: 'browser', label, url, workspaceId, taskId: contextTask(workspaceId, taskId) })
 }
 
 export function setBrowserLabel(id: string, label: string): void {
@@ -425,21 +467,36 @@ export function closeTab(id: string): void {
   if (tab.kind === 'terminal') {
     void window.gris.invoke('pty:dispose', { id: tab.ptyId })
   }
+  const group = groupOfTab(id)
   const tabs = state.tabs.filter((t) => t.id !== id)
-  // fall back within the SAME context (workspace + task), else the overview
+  const groupOf = { ...state.groupOf }
+  delete groupOf[id]
+
+  // fall back within the SAME group, preferring the same context
+  // (workspace + task); a workspace-less sibling (overview/mission/board)
+  // is fine too; else the group goes empty (a split dissolves)
+  const inGroup = [...tabs].reverse().filter((t) => (groupOf[t.id] ?? 0) === group)
   const workspaceId = 'workspaceId' in tab ? tab.workspaceId : undefined
-  const sibling = workspaceId
-    ? [...tabs]
-        .reverse()
-        .find(
-          (t) =>
-            'workspaceId' in t && t.workspaceId === workspaceId && taskOf(t) === taskOf(tab)
-        )
-    : undefined
+  const sibling =
+    inGroup.find(
+      (t) => 'workspaceId' in t && t.workspaceId === workspaceId && taskOf(t) === taskOf(tab)
+    ) ?? inGroup[0]
+
+  const activeByGroup = { ...state.activeByGroup }
+  if (activeByGroup[group] === id) activeByGroup[group] = sibling?.id
+  const splitGone = !tabs.some((t) => (groupOf[t.id] ?? 0) === 1)
+  const focusedGroup = splitGone ? 0 : state.focusedGroup
+
   set({
     ...state,
     tabs,
-    activeTabId: state.activeTabId === id ? (sibling?.id ?? 'overview') : state.activeTabId
+    groupOf,
+    activeByGroup,
+    focusedGroup,
+    activeTabId:
+      state.activeTabId === id
+        ? (sibling?.id ?? activeByGroup[focusedGroup] ?? 'overview')
+        : state.activeTabId
   })
 }
 
