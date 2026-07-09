@@ -684,11 +684,15 @@ function FileRow({
   // git status collapses an all-untracked directory into one "dir/" entry —
   // render it as a folder (no diff to open; actions apply to its contents)
   const isDir = path.endsWith('/')
+  // VS Code-style row: basename · dimmed parent dir · status letter on the right
+  const segments = (isDir ? path.slice(0, -1) : path).split('/')
+  const name = segments[segments.length - 1] + (isDir ? '/' : '')
+  const dir = segments.slice(0, -1).join('/')
   return (
     <li className="group flex items-center">
       <button
         className={cn(
-          'min-w-0 flex-1 truncate rounded px-2 py-1 text-left font-mono text-xs',
+          'flex min-w-0 flex-1 items-baseline gap-1.5 rounded px-2 py-1 text-left font-mono text-xs',
           !isDir && 'hover:bg-accent'
         )}
         title={
@@ -699,10 +703,12 @@ function FileRow({
         disabled={isDir}
         onClick={onSelect}
       >
-        <span className={cn('mr-1.5 inline-block w-3 text-center', markClass)}>{mark}</span>
-        {path}
+        <span className="shrink-0 truncate">{name}</span>
+        {dir && (
+          <span className="min-w-0 truncate text-[10px] text-muted-foreground/70">{dir}</span>
+        )}
         {isDir && (
-          <span className="ml-1.5 rounded bg-accent px-1 py-px text-[9px] uppercase text-muted-foreground">
+          <span className="shrink-0 rounded bg-accent px-1 py-px text-[9px] uppercase text-muted-foreground">
             folder
           </span>
         )}
@@ -722,6 +728,9 @@ function FileRow({
           {a.label}
         </button>
       ))}
+      <span className={cn('mr-1 w-3 shrink-0 text-center font-mono text-xs', markClass)}>
+        {mark}
+      </span>
     </li>
   )
 }
@@ -1072,32 +1081,42 @@ function HistoryBody({
                 {detail.files.length === 0 && (
                   <li className="px-2 py-1 text-[11px] text-muted-foreground">no file changes</li>
                 )}
-                {detail.files.map((f) => (
-                  <li key={f.path}>
-                    <button
-                      className="w-full truncate rounded px-2 py-0.5 text-left font-mono text-[11px] hover:bg-accent"
-                      title={f.path}
-                      onClick={() => onSelectFile(c.sha, f.path)}
-                    >
-                      <span
-                        className={cn(
-                          'mr-1 inline-block w-3 text-center',
-                          f.status === 'added'
-                            ? 'text-emerald-500'
-                            : f.status === 'deleted'
-                              ? 'text-destructive'
-                              : 'text-amber-500'
-                        )}
+                {detail.files.map((f) => {
+                  const segments = f.path.split('/')
+                  const name = segments[segments.length - 1]
+                  const dir = segments.slice(0, -1).join('/')
+                  return (
+                    <li key={f.path}>
+                      <button
+                        className="flex w-full min-w-0 items-baseline gap-1.5 rounded px-2 py-0.5 text-left font-mono text-[11px] hover:bg-accent"
+                        title={f.path}
+                        onClick={() => onSelectFile(c.sha, f.path)}
                       >
-                        {f.status[0].toUpperCase()}
-                      </span>
-                      {f.path}
-                      <span className="ml-1 text-muted-foreground">
-                        +{f.additions} −{f.deletions}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                        <span className="shrink-0 truncate">{name}</span>
+                        {dir && (
+                          <span className="min-w-0 truncate text-[10px] text-muted-foreground/70">
+                            {dir}
+                          </span>
+                        )}
+                        <span className="ml-auto shrink-0 text-muted-foreground">
+                          +{f.additions} −{f.deletions}
+                        </span>
+                        <span
+                          className={cn(
+                            'inline-block w-3 shrink-0 text-center',
+                            f.status === 'added'
+                              ? 'text-emerald-500'
+                              : f.status === 'deleted'
+                                ? 'text-destructive'
+                                : 'text-amber-500'
+                          )}
+                        >
+                          {f.status[0].toUpperCase()}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </li>

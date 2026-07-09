@@ -216,37 +216,47 @@ export function ReviewView({
                   )}
                 </h3>
                 <ul>
-                  {repo.files.map((file) => (
-                    <li key={file.path}>
-                      <button
-                        className={cn(
-                          'w-full truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-accent',
-                          selected?.worktreeId === repo.worktreeId &&
-                            selected?.path === file.path &&
-                            'bg-accent'
-                        )}
-                        title={file.path}
-                        onClick={() => void select(repo.worktreeId, file.path)}
-                      >
-                        <span
+                  {repo.files.map((file) => {
+                    const segments = file.path.split('/')
+                    const name = segments[segments.length - 1]
+                    const dir = segments.slice(0, -1).join('/')
+                    return (
+                      <li key={file.path}>
+                        <button
                           className={cn(
-                            'mr-1.5 inline-block w-3 text-center',
-                            file.status === 'added' || file.status === 'untracked'
-                              ? 'text-emerald-500'
-                              : file.status === 'deleted'
-                                ? 'text-destructive'
-                                : 'text-amber-500'
+                            'flex w-full min-w-0 items-baseline gap-1.5 rounded px-2 py-1 text-left font-mono text-xs hover:bg-accent',
+                            selected?.worktreeId === repo.worktreeId &&
+                              selected?.path === file.path &&
+                              'bg-accent'
                           )}
+                          title={file.path}
+                          onClick={() => void select(repo.worktreeId, file.path)}
                         >
-                          {file.status === 'untracked' ? 'U' : file.status[0].toUpperCase()}
-                        </span>
-                        {file.path}
-                        <span className="ml-1 text-muted-foreground">
-                          +{file.additions} −{file.deletions}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                          <span className="shrink-0 truncate">{name}</span>
+                          {dir && (
+                            <span className="min-w-0 truncate text-[10px] text-muted-foreground/70">
+                              {dir}
+                            </span>
+                          )}
+                          <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                            +{file.additions} −{file.deletions}
+                          </span>
+                          <span
+                            className={cn(
+                              'inline-block w-3 shrink-0 text-center',
+                              file.status === 'added' || file.status === 'untracked'
+                                ? 'text-emerald-500'
+                                : file.status === 'deleted'
+                                  ? 'text-destructive'
+                                  : 'text-amber-500'
+                            )}
+                          >
+                            {file.status === 'untracked' ? 'U' : file.status[0].toUpperCase()}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
               )
