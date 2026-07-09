@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createBranch } from '../../src/main/git/branches'
+import { createBranch, listBranches } from '../../src/main/git/branches'
 import { commit, stagePaths } from '../../src/main/git/stage'
 import { getRepoStatus } from '../../src/main/git/status'
 import { fetchRemote, pullRemote, pushRemote, remoteInfo } from '../../src/main/git/sync'
@@ -87,5 +87,57 @@ describe('sync against a local bare remote', () => {
   it('remoteInfo is null for a repo without remotes', async () => {
     await git(fixture.dir, 'init', '-b', 'main', 'lonely')
     expect((await remoteInfo(join(fixture.dir, 'lonely'))).remote).toBeNull()
+  })
+
+  it('pull from an explicit branch fast-forwards; remote/ prefix is stripped', async () => {
+    // someone lands a feature branch on the remote
+    const clone2 = join(fixture.dir, 'clone2')
+    await git(clone2, 'switch', '-c', 'feature')
+    await commitFile(clone2, 'feat.ts', 'feature work')
+    await git(clone2, 'push', '-u', 'origin', 'feature')
+
+    // we are on main and pull that branch in directly
+    const result = await pullRemote(fixture.repo, { fromBranch: 'origin/feature' })
+    expect(result.ok).toBe(true)
+    expect(await git(fixture.repo, 'log', '--oneline', '-1')).toContain('feature work')
+  })
+
+  it('pull from a diverged branch stays --ff-only and classifies NEEDS_MERGE', async () => {
+    const clone2 = join(fixture.dir, 'clone2')
+    await git(clone2, 'switch', 'main')
+    await commitFile(clone2, 'theirs2.ts', 'their second change')
+    await git(clone2, 'push')
+    await commitFile(fixture.repo, 'ours2.ts', 'our second change')
+
+    const result = await pullRemote(fixture.repo, { fromBranch: 'main' })
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(['NEEDS_MERGE', 'REJECTED_NON_FF']).toContain(result.code)
+    // no silent merge commit was created
+    expect(await git(fixture.repo, 'log', '--oneline', '-1')).toContain('our second change')
+  })
+
+  it('rejects flag-like branch names without running git', async () => {
+    const result = await pullRemote(fixture.repo, { fromBranch: '--all' })
+    expect(result).toMatchObject({ ok: false, code: 'OTHER' })
+  })
+
+  it('pull from a branch fails cleanly when the repo has no remote', async () => {
+    const result = await pullRemote(join(fixture.dir, 'lonely'), { fromBranch: 'main' })
+    expect(result).toMatchObject({ ok: false, code: 'OTHER' })
+  })
+
+  it('listBranches includeRemotes lists origin/* minus the HEAD pointer', async () => {
+    const clone2 = join(fixture.dir, 'clone2') // a true clone, so origin/HEAD exists
+    const entries = await listBranches(clone2, { includeRemotes: true })
+    const names = entries.map((b) => b.name)
+    expect(names).toContain('origin/main')
+    expect(names).toContain('main')
+    expect(names).not.toContain('origin/HEAD')
+    expect(entries.find((b) => b.name === 'origin/main')?.isRemote).toBe(true)
+    expect(entries.find((b) => b.name === 'main')?.isRemote).toBeUndefined()
+
+    // default stays local-only
+    const local = await listBranches(clone2)
+    expect(local.every((b) => !b.isRemote)).toBe(true)
   })
 })

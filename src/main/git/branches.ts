@@ -32,13 +32,19 @@ export async function resolveRef(repoDir: string, ref: string): Promise<string> 
  * All local branches with tracking info, plus which worktree (if any) has
  * each branch checked out — git allows one checkout per branch, so the UI
  * disables switching to those. %(HEAD) marks the branch of the dir we run
- * in, so isHead is correct per-checkout.
+ * in, so isHead is correct per-checkout. includeRemotes appends
+ * remote-tracking branches (origin/* etc.), minus the symbolic
+ * <remote>/HEAD pointer.
  */
-export async function listBranches(dir: string): Promise<GitBranchEntry[]> {
+export async function listBranches(
+  dir: string,
+  opts: { includeRemotes?: boolean } = {}
+): Promise<GitBranchEntry[]> {
   const format =
-    '%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(upstream:track)%00%(HEAD)'
+    '%(refname:short)%00%(objectname:short)%00%(upstream:short)%00%(upstream:track)%00%(HEAD)%00%(refname)%00%(symref)'
+  const patterns = opts.includeRemotes ? ['refs/heads', 'refs/remotes'] : ['refs/heads']
   const [refs, worktrees] = await Promise.all([
-    runGit(dir, ['for-each-ref', 'refs/heads', `--format=${format}`]),
+    runGit(dir, ['for-each-ref', ...patterns, `--format=${format}`]),
     listWorktrees(dir)
   ])
   const checkoutByBranch = new Map<string, string>()
@@ -49,9 +55,12 @@ export async function listBranches(dir: string): Promise<GitBranchEntry[]> {
   const entries: GitBranchEntry[] = []
   for (const line of refs.stdout.split('\n')) {
     if (line === '') continue
-    const [name, sha, upstream, track, head] = line.split('\0')
+    const [name, sha, upstream, track, head, refname, symref] = line.split('\0')
     if (!name || !sha) continue
+    // <remote>/HEAD is a symbolic pointer, not a pullable branch
+    if (symref) continue
     const entry: GitBranchEntry = { name, sha, isHead: head === '*' }
+    if (refname?.startsWith('refs/remotes/')) entry.isRemote = true
     if (upstream) entry.upstream = upstream
     // track looks like "[ahead 2, behind 1]", "[gone]" or ""
     const ahead = /ahead (\d+)/.exec(track ?? '')

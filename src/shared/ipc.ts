@@ -192,7 +192,10 @@ export interface Actions {
    *  The renderer confirms with the user before invoking. */
   'git:discard': { req: GitTarget & { paths: string[] }; res: void }
   'git:commit': { req: GitTarget & { message: string; amend?: boolean }; res: { sha: string } }
-  'git:branches': { req: GitTarget; res: { branches: GitBranchEntry[] } }
+  'git:branches': {
+    req: GitTarget & { includeRemotes?: boolean }
+    res: { branches: GitBranchEntry[] }
+  }
   'git:createBranch': {
     req: GitTarget & { name: string; from?: string; checkout: boolean }
     res: void
@@ -201,7 +204,8 @@ export interface Actions {
   /** Remote ops return a classified result instead of throwing — the UI
    *  turns codes into actionable guidance. */
   'git:fetch': { req: GitTarget; res: SyncResult }
-  'git:pull': { req: GitTarget & { ffOnly?: boolean }; res: SyncResult }
+  /** fromBranch pulls from an explicit remote branch instead of the upstream. */
+  'git:pull': { req: GitTarget & { ffOnly?: boolean; fromBranch?: string }; res: SyncResult }
   'git:push': { req: GitTarget & { setUpstream?: boolean }; res: SyncResult }
   'git:log': { req: GitTarget & { limit: number; skip: number }; res: { commits: GitCommitEntry[] } }
   'git:commitFiles': { req: GitTarget & { sha: string }; res: { files: DiffFileEntry[] } }

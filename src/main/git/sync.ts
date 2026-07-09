@@ -50,11 +50,24 @@ export async function fetchRemote(dir: string): Promise<SyncResult> {
 
 export async function pullRemote(
   dir: string,
-  opts: { ffOnly?: boolean } = {}
+  opts: { ffOnly?: boolean; fromBranch?: string } = {}
 ): Promise<SyncResult> {
   return withRepoLock(dir, async () => {
     const args = ['pull']
     if (opts.ffOnly !== false) args.push('--ff-only')
+    if (opts.fromBranch) {
+      // explicit source instead of the tracked upstream; still --ff-only,
+      // so a diverged source surfaces as NEEDS_MERGE like any other pull
+      const { remote } = await remoteInfo(dir)
+      if (!remote) return { ok: false, code: 'OTHER', message: 'No remote configured' }
+      const branch = opts.fromBranch.startsWith(`${remote}/`)
+        ? opts.fromBranch.slice(remote.length + 1)
+        : opts.fromBranch
+      if (branch === '' || branch.startsWith('-')) {
+        return { ok: false, code: 'OTHER', message: `Invalid branch: '${opts.fromBranch}'` }
+      }
+      args.push(remote, branch)
+    }
     return toResult(await runGit(dir, args, { allowFail: true }))
   })
 }

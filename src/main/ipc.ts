@@ -253,9 +253,9 @@ export function registerIpcHandlers(): void {
     await refreshGitStatus(target.workspaceId)
     return result
   })
-  handle('git:branches', async (target) => {
+  handle('git:branches', async ({ includeRemotes, ...target }) => {
     const { dir } = resolveCheckout(target)
-    return { branches: await listBranches(dir) }
+    return { branches: await listBranches(dir, { includeRemotes }) }
   })
   handle('git:createBranch', async ({ name, from, checkout, ...target }) => {
     const { dir } = resolveCheckout(target)
@@ -273,9 +273,9 @@ export function registerIpcHandlers(): void {
     await refreshGitStatus(target.workspaceId)
     return result
   })
-  handle('git:pull', async ({ ffOnly, ...target }) => {
+  handle('git:pull', async ({ ffOnly, fromBranch, ...target }) => {
     const { dir } = resolveCheckout(target)
-    const result = await pullRemote(dir, { ffOnly })
+    const result = await pullRemote(dir, { ffOnly, fromBranch })
     await refreshGitStatus(target.workspaceId)
     return result
   })

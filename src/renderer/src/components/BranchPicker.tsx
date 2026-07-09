@@ -18,6 +18,7 @@ export function BranchPicker({
   current,
   anchor,
   allowOnce = false,
+  includeRemotes = false,
   onPick,
   onClose
 }: {
@@ -27,6 +28,8 @@ export function BranchPicker({
   /** trigger rect; the popover renders fixed just below it */
   anchor: DOMRect
   allowOnce?: boolean
+  /** also list remote-tracking branches (origin/*), shown first */
+  includeRemotes?: boolean
   /** may throw (e.g. unknown ref) — the error is shown inline */
   onPick: (ref: string, mode: BranchPickMode) => Promise<void>
   onClose: () => void
@@ -41,7 +44,7 @@ export function BranchPicker({
   useEffect(() => {
     filterRef.current?.focus()
     void window.gris
-      .invoke('git:branches', target)
+      .invoke('git:branches', { ...target, includeRemotes })
       .then(({ branches }) => setBranches(branches))
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
     // target identity is stable for the popover's lifetime
@@ -62,7 +65,11 @@ export function BranchPicker({
     }
   }
 
-  const visible = branches?.filter((b) => b.name.includes(filter)) ?? []
+  const matching = branches?.filter((b) => b.name.includes(filter)) ?? []
+  // when remotes are requested they are the primary pick targets — list them first
+  const visible = includeRemotes
+    ? [...matching.filter((b) => b.isRemote), ...matching.filter((b) => !b.isRemote)]
+    : matching
   const left = Math.max(8, Math.min(anchor.left, window.innerWidth - 296))
   const top = Math.min(anchor.bottom + 4, window.innerHeight - 320)
 
@@ -140,6 +147,9 @@ export function BranchPicker({
                   }}
                 >
                   <span className="truncate">{b.name}</span>
+                  {b.isRemote && (
+                    <span className="shrink-0 text-[9px] text-muted-foreground">remote</span>
+                  )}
                   {b.isHead && <span className="shrink-0 text-[9px] text-primary">HEAD</span>}
                   {b.name === current && (
                     <span className="shrink-0 text-[9px] text-muted-foreground">current</span>

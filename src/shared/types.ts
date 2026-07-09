@@ -157,11 +157,13 @@ export interface FileVersions {
   binary: boolean
 }
 
-/** One local branch, as listed in the git panel. */
+/** One branch, as listed in the git panel. */
 export interface GitBranchEntry {
   name: string
   sha: string
   isHead: boolean
+  /** a remote-tracking branch (origin/*) rather than a local one */
+  isRemote?: boolean
   upstream?: string
   ahead?: number
   behind?: number

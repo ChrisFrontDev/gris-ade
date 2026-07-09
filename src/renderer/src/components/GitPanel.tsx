@@ -284,6 +284,7 @@ function RepoGroup({
     null
   )
   const [baseAnchor, setBaseAnchor] = useState<DOMRect | null>(null)
+  const [pullAnchor, setPullAnchor] = useState<DOMRect | null>(null)
 
   // task worktrees carry a review base ref the user can re-point here
   const taskWorktree = checkout.taskId
@@ -491,6 +492,29 @@ function RepoGroup({
                     )
                   }
                 />
+                <SyncButton
+                  label="▾"
+                  title="pull from a specific branch (git pull --ff-only <remote> <branch>)"
+                  disabled={busy}
+                  onClick={(e) => setPullAnchor(e.currentTarget.getBoundingClientRect())}
+                />
+                {pullAnchor && (
+                  <BranchPicker
+                    target={target}
+                    current={status?.upstream ?? ''}
+                    anchor={pullAnchor}
+                    includeRemotes
+                    onPick={async (ref) => {
+                      await run(async () =>
+                        handleSyncResult(
+                          'Pull',
+                          await window.gris.invoke('git:pull', { ...target, fromBranch: ref })
+                        )
+                      )
+                    }}
+                    onClose={() => setPullAnchor(null)}
+                  />
+                )}
                 {status?.hasUpstream ? (
                   <SyncButton
                     label={`⇡ push${status.ahead > 0 ? ` ${status.ahead}` : ''}`}
@@ -623,7 +647,7 @@ function SyncButton({
   label: string
   title: string
   disabled: boolean
-  onClick: () => void
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void
 }): React.JSX.Element {
   return (
     <button
