@@ -681,15 +681,31 @@ function FileRow({
   actions: RowAction[]
   onSelect: () => void
 }): React.JSX.Element {
+  // git status collapses an all-untracked directory into one "dir/" entry —
+  // render it as a folder (no diff to open; actions apply to its contents)
+  const isDir = path.endsWith('/')
   return (
     <li className="group flex items-center">
       <button
-        className="min-w-0 flex-1 truncate rounded px-2 py-1 text-left font-mono text-xs hover:bg-accent"
-        title={path}
+        className={cn(
+          'min-w-0 flex-1 truncate rounded px-2 py-1 text-left font-mono text-xs',
+          !isDir && 'hover:bg-accent'
+        )}
+        title={
+          isDir
+            ? `${path}\nfolder — every file inside is untracked; stage/delete apply to all of them`
+            : path
+        }
+        disabled={isDir}
         onClick={onSelect}
       >
         <span className={cn('mr-1.5 inline-block w-3 text-center', markClass)}>{mark}</span>
         {path}
+        {isDir && (
+          <span className="ml-1.5 rounded bg-accent px-1 py-px text-[9px] uppercase text-muted-foreground">
+            folder
+          </span>
+        )}
       </button>
       {actions.map((a) => (
         <button
