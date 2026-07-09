@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -84,6 +84,32 @@ describe('stage / unstage / commit', () => {
     expect(existsSync(join(repo, 'untracked.ts'))).toBe(false)
     expect(existsSync(join(repo, 'added.ts'))).toBe(false)
     expect((await getRepoStatus('r', repo)).dirty).toBe(false)
+  })
+
+  it('discard deletes a collapsed untracked directory entry (dir/)', async () => {
+    // git status reports an all-untracked directory as one "dir/" entry
+    await mkdir(join(repo, '.claude'))
+    await writeFile(join(repo, '.claude', 'settings.json'), '{}\n')
+    await writeFile(join(repo, '.claude', 'nested.md'), '# x\n')
+    expect((await getRepoStatus('r', repo)).untracked).toContain('.claude/')
+
+    await discardPaths(repo, ['.claude/'])
+    expect(existsSync(join(repo, '.claude'))).toBe(false)
+    expect((await getRepoStatus('r', repo)).dirty).toBe(false)
+  })
+
+  it('discard never rm -rfs a directory pathspec containing tracked files', async () => {
+    await mkdir(join(repo, 'src'))
+    await writeFile(join(repo, 'src', 'tracked.ts'), 'export {}\n')
+    await stagePaths(repo, ['src/tracked.ts'])
+    await commit(repo, 'add src/tracked.ts')
+    await writeFile(join(repo, 'src', 'tracked.ts'), 'export const changed = true\n')
+
+    // a directory path with tracked content must land on the restore path
+    // (git restore), never on the recursive-delete path
+    await discardPaths(repo, ['src/'])
+    expect(existsSync(join(repo, 'src', 'tracked.ts'))).toBe(true)
+    expect(await readFile(join(repo, 'src', 'tracked.ts'), 'utf8')).toBe('export {}\n')
   })
 
   it('unstages on an unborn HEAD via rm --cached', async () => {

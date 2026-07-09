@@ -29,6 +29,16 @@ export async function unstagePaths(dir: string, paths: string[]): Promise<void> 
   }
 }
 
+/** ls-tree/ls-files list individual FILES, but git status collapses an
+ *  all-untracked directory into one "dir/" entry — so coverage means an
+ *  exact file match, or (for a "dir/" path) any listed file under it. */
+function covered(files: Set<string>, path: string): boolean {
+  if (files.has(path)) return true
+  if (!path.endsWith('/')) return false
+  for (const f of files) if (f.startsWith(path)) return true
+  return false
+}
+
 /**
  * Destructively throw away changes: paths known to HEAD are restored
  * (index + worktree); paths only in the index (newly added) are unstaged
@@ -43,9 +53,9 @@ export async function discardPaths(dir: string, paths: string[]): Promise<void> 
   const indexRes = await runGit(dir, ['ls-files', '-z', '--', ...paths])
   const inIndex = new Set(indexRes.stdout.split('\0').filter(Boolean))
 
-  const restore = paths.filter((p) => inHead.has(p))
-  const added = paths.filter((p) => !inHead.has(p) && inIndex.has(p))
-  const untracked = paths.filter((p) => !inHead.has(p) && !inIndex.has(p))
+  const restore = paths.filter((p) => covered(inHead, p))
+  const added = paths.filter((p) => !covered(inHead, p) && covered(inIndex, p))
+  const untracked = paths.filter((p) => !covered(inHead, p) && !covered(inIndex, p))
 
   if (restore.length > 0) {
     await runGit(dir, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...restore])
@@ -54,7 +64,9 @@ export async function discardPaths(dir: string, paths: string[]): Promise<void> 
     await runGit(dir, ['rm', '-f', '--cached', '-r', '--', ...added])
   }
   for (const path of [...added, ...untracked]) {
-    await rm(join(dir, path), { force: true })
+    // recursive: with the coverage check above, anything reaching this loop
+    // contains nothing tracked — deleting a collapsed "dir/" entry is safe
+    await rm(join(dir, path), { recursive: true, force: true })
   }
 }
 
