@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { marked } from 'marked'
 import { cn } from '@/lib/utils'
 import { setEditorDirty } from '../uiStore'
+import { MarkdownView } from './MarkdownView'
 
 const MonacoEditor = lazy(() => import('./MonacoEditor'))
 
@@ -104,12 +104,7 @@ export function EditorTab({ path }: { path: string }): React.JSX.Element {
 
       <div className="min-h-0 flex-1">
         {mode === 'view' && isMarkdown ? (
-          <div
-            key={viewVersion}
-            className="md-view h-full overflow-y-auto px-8 py-6"
-            // marked renders LOCAL workspace files; remote scripts are CSP-blocked
-            dangerouslySetInnerHTML={{ __html: marked.parse(valueRef.current) as string }}
-          />
+          <MarkdownView key={viewVersion} source={valueRef.current} />
         ) : (
           <Suspense fallback={<p className="p-4 text-xs text-muted-foreground">loading editor…</p>}>
             <MonacoEditor

@@ -5,6 +5,8 @@ import {
   ArrowUp,
   ChevronDown,
   Diff,
+  Loader2,
+  Sparkles,
   Upload
 } from 'lucide-react'
 import type {
@@ -282,6 +284,7 @@ function RepoGroup({
   }
 
   const [busy, setBusy] = useState(false)
+  const [generating, setGenerating] = useState(false)
   const [notice, setNotice] = useState<{
     kind: 'ok' | 'error'
     text: string
@@ -345,6 +348,21 @@ function RepoGroup({
       })
     } else {
       setNotice({ kind: 'error', text: SYNC_GUIDANCE[result.code], detail: result.message })
+    }
+  }
+
+  // outside run(): generation mutates nothing, so no status refresh needed,
+  // and staging/committing stays usable while it thinks
+  async function generateMessage(): Promise<void> {
+    setGenerating(true)
+    setNotice(null)
+    try {
+      const res = await window.gris.invoke('git:generateCommitMessage', target)
+      setMessage(res.message)
+    } catch (e) {
+      setNotice({ kind: 'error', text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setGenerating(false)
     }
   }
 
@@ -576,9 +594,11 @@ function RepoGroup({
               message={message}
               amend={amend}
               busy={busy}
+              generating={generating}
               canCommit={canCommit}
               onMessage={setMessage}
               onAmend={setAmend}
+              onGenerate={() => void generateMessage()}
               onStage={(paths) =>
                 void run(() => window.gris.invoke('git:stage', { ...target, paths }))
               }
@@ -737,9 +757,11 @@ function ChangesBody({
   message,
   amend,
   busy,
+  generating,
   canCommit,
   onMessage,
   onAmend,
+  onGenerate,
   onStage,
   onUnstage,
   onDiscard,
@@ -750,9 +772,11 @@ function ChangesBody({
   message: string
   amend: boolean
   busy: boolean
+  generating: boolean
   canCommit: boolean
   onMessage: (v: string) => void
   onAmend: (v: boolean) => void
+  onGenerate: () => void
   onStage: (paths: string[]) => void
   onUnstage: (paths: string[]) => void
   /** verb is the confirmation wording: 'Discard changes to' / 'Delete' */
@@ -793,14 +817,34 @@ function ChangesBody({
           <input type="checkbox" checked={amend} onChange={(e) => onAmend(e.target.checked)} />
           amend
         </label>
-        {(status.unstaged.length > 0 || status.untracked.length > 0) && (
-          <button
-            className="ml-auto rounded border border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            onClick={() => onStage([...status.unstaged, ...status.untracked])}
-          >
-            + stage all
-          </button>
-        )}
+        <span className="ml-auto flex items-center gap-1.5">
+          {!clean && (
+            <button
+              className="flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+              disabled={generating}
+              title="draft a commit message from the staged changes (all pending changes if nothing is staged) — uses the claude CLI"
+              onClick={onGenerate}
+            >
+              {generating ? (
+                <>
+                  <Loader2 size={10} className="animate-spin" /> generating…
+                </>
+              ) : (
+                <>
+                  <Sparkles size={10} /> generate
+                </>
+              )}
+            </button>
+          )}
+          {(status.unstaged.length > 0 || status.untracked.length > 0) && (
+            <button
+              className="rounded border border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              onClick={() => onStage([...status.unstaged, ...status.untracked])}
+            >
+              + stage all
+            </button>
+          )}
+        </span>
       </div>
 
       {status.conflicted.length > 0 && (

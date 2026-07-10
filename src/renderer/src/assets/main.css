@@ -100,7 +100,6 @@ body {
 
 /* rendered markdown (editor "view" mode) */
 .md-view {
-  max-width: 46rem;
   line-height: 1.65;
   font-size: 14px;
 }
@@ -163,6 +162,29 @@ body {
 .md-view pre code {
   background: transparent;
   padding: 0;
+}
+.md-view .mermaid-diagram {
+  display: flex;
+  justify-content: center;
+  margin: 0.8em 0;
+  padding: 1em;
+  background: oklch(0.13 0.01 265);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  cursor: zoom-in;
+}
+.md-view .mermaid-diagram:hover {
+  border-color: var(--muted-foreground);
+}
+.md-view .mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+.md-view .mermaid-error {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--destructive);
 }
 .md-view blockquote {
   border-left: 3px solid var(--border);

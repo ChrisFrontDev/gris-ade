@@ -219,6 +219,9 @@ export interface Actions {
    *  The renderer confirms with the user before invoking. */
   'git:discard': { req: GitTarget & { paths: string[] }; res: void }
   'git:commit': { req: GitTarget & { message: string; amend?: boolean }; res: { sha: string } }
+  /** Draft a commit message from the staged (or all pending) changes via the
+   *  claude CLI in headless mode. Read-only; may take a few seconds. */
+  'git:generateCommitMessage': { req: GitTarget; res: { message: string } }
   'git:branches': {
     req: GitTarget & { includeRemotes?: boolean }
     res: { branches: GitBranchEntry[] }

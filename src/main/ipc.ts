@@ -19,6 +19,7 @@ import { resolveTargets, runScoped } from './commands/runner'
 import { checkoutBranch, createBranch, listBranches } from './git/branches'
 import { fileDiffVersions, fileVersions, listChangedFiles } from './git/diff'
 import { runGit } from './git/exec'
+import { generateCommitMessage } from './git/generateMessage'
 import { commitFileVersions, commitFiles, listCommits } from './git/log'
 import { resolveCheckout } from './git/scope'
 import { commit, discardPaths, stagePaths, unstagePaths } from './git/stage'
@@ -273,6 +274,10 @@ export function registerIpcHandlers(): void {
     const result = await commit(dir, message, { amend })
     await refreshGitStatus(target.workspaceId)
     return result
+  })
+  handle('git:generateCommitMessage', async (target) => {
+    const { dir } = resolveCheckout(target)
+    return { message: await generateCommitMessage(dir) }
   })
   handle('git:branches', async ({ includeRemotes, ...target }) => {
     const { dir } = resolveCheckout(target)
