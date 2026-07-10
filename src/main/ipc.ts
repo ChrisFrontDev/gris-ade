@@ -28,6 +28,7 @@ import { fetchRemote, pullRemote, pushRemote, remoteInfo } from './git/sync'
 import { refreshGitStatus } from './workspace/registry'
 import { openInApp } from './os/openIn'
 import { excludeWorktreesDir } from './tasks/effectiveRoot'
+import { refreshUsage } from './usage/poller'
 import {
   cleanupPlan,
   cleanupTask,
@@ -49,6 +50,7 @@ function handle<K extends ActionName>(
 
 export function registerIpcHandlers(): void {
   handle('app:getState', () => getState())
+  handle('usage:refresh', () => refreshUsage())
 
   handle('workspace:pickAndAdd', async () => {
     const win = BrowserWindow.getAllWindows()[0]

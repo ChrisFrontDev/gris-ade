@@ -2,6 +2,7 @@ import { PanelLeft, PanelRight, SquareTerminal, TriangleAlert } from 'lucide-rea
 import type { AppState, WorkspaceRoot } from '@shared/types'
 import { cn, plural } from '@/lib/utils'
 import { togglePanel, useUi } from '../uiStore'
+import { UsageChips } from './UsageChips'
 
 /** Dense bottom status bar: workspace · task · tests · terminals. */
 export function StatusBar({
@@ -56,6 +57,7 @@ export function StatusBar({
         </span>
       )}
       <span className="ml-auto" />
+      <UsageChips usage={state.usage ?? { providers: {} }} />
       {state.violations.length > 0 && (
         <span
           className="rounded bg-destructive/20 px-1.5 text-destructive"

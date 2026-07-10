@@ -245,6 +245,10 @@ export interface Actions {
   /** Recompute gitStatus + worktreeGitStatus; workspaceId omitted = all. */
   'git:refreshStatus': { req: { workspaceId?: string }; res: void }
 
+  /** Re-poll agent-CLI usage limits now. Resolves when the cycle completes;
+   *  results arrive via the state broadcast (`usage` field). */
+  'usage:refresh': { req: void; res: void }
+
   'pty:create': {
     req: { cwd?: string; shell?: string; args?: string[]; cols?: number; rows?: number }
     res: { id: string }
@@ -272,7 +276,8 @@ export const ALLOWED_INVOKE_PREFIXES = [
   'profile:',
   'fs:',
   'git:',
-  'os:'
+  'os:',
+  'usage:'
 ] as const
 
 /** Push channels (main → renderer). */

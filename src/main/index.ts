@@ -6,6 +6,7 @@ import { registerIpcHandlers } from './ipc'
 import { flushPersist, loadPersistedState, schedulePersist } from './persistence'
 import { getState, onPersist, replaceState } from './store'
 import { disposeAllPtys } from './terminal/pty'
+import { startUsagePoller } from './usage/poller'
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
@@ -22,6 +23,7 @@ async function main(): Promise<void> {
   registerIpcHandlers()
   registerGitAudit()
   void startPendingOpsWatcher()
+  startUsagePoller()
   void pruneHistory().catch(() => {})
 
   const { createMainWindow } = await import('./windows')

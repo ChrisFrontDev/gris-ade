@@ -325,6 +325,39 @@ export interface OpenTarget {
   appName: string
 }
 
+/** One rate-limit window for an agent CLI account (5h session, weekly, model-scoped weekly). */
+export interface UsageWindow {
+  /** short chip label: '5h' | 'wk' | model display name e.g. 'Fable' */
+  label: string
+  /** 0–100, clamped */
+  percent: number
+  /** ISO timestamp the window resets, when known */
+  resetsAt?: string
+}
+
+export interface ProviderUsage {
+  provider: 'claude' | 'codex'
+  /** stale = showing last-known data (expired token, 429, offline, session-log fallback) */
+  status: 'ok' | 'stale'
+  windows: UsageWindow[]
+  /** subscriptionType (claude) / plan_type (codex), for the tooltip */
+  plan?: string
+  /** ISO time of the data in `windows` */
+  fetchedAt: string
+  /** short human reason when status !== 'ok' */
+  detail?: string
+  /** codex only: where the numbers came from */
+  source?: 'api' | 'session-log'
+}
+
+/** Usage-limit snapshots for installed agent CLIs. A provider absent from
+ *  `providers` = not installed / no creds → the renderer hides its chip. */
+export interface UsageState {
+  providers: Partial<Record<'claude' | 'codex', ProviderUsage>>
+  /** true while a manual usage:refresh is in flight */
+  refreshing?: boolean
+}
+
 /** Full application state owned by the main process and pushed to the renderer. */
 export interface AppState {
   workspaces: WorkspaceRoot[]
@@ -348,6 +381,8 @@ export interface AppState {
   pendingRemoteOps: PendingRemoteOp[]
   /** user-configured "Open in…" apps. Settings — persisted. */
   openTargets: OpenTarget[]
+  /** agent-CLI usage limits (Claude Code / Codex). Transient, never persisted. */
+  usage: UsageState
 }
 
 export const INITIAL_APP_STATE: AppState = {
@@ -358,5 +393,6 @@ export const INITIAL_APP_STATE: AppState = {
   worktreeGitStatus: {},
   agentSessions: [],
   pendingRemoteOps: [],
-  openTargets: []
+  openTargets: [],
+  usage: { providers: {} }
 }
