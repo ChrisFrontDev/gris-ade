@@ -88,8 +88,8 @@ const MIN_PANE_FRACTION = 0.1
 export interface UiState {
   tabs: Tab[]
   activeTabId: string
-  /** which panel the right sidebar shows (Orca-style: files ⇄ source control) */
-  rightPanel: 'files' | 'git'
+  /** which tool the right sidebar shows */
+  rightPanel: 'files' | 'git' | 'agents'
   /** per-workspace repo group to highlight/expand when the panel opens */
   gitFocus: Record<string, { repoId: string; worktreeId?: string }>
   layout: LayoutState
@@ -611,7 +611,7 @@ function revealedRightLayout(): LayoutState {
   return layout
 }
 
-export function setRightPanel(mode: 'files' | 'git'): void {
+export function setRightPanel(mode: 'files' | 'git' | 'agents'): void {
   set({ ...state, rightPanel: mode, layout: revealedRightLayout() })
 }
 

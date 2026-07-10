@@ -1,5 +1,11 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { listDir, readFileForEditor, searchFiles, writeFileFromEditor } from './workspace/files'
+import {
+  createEntry,
+  listDir,
+  readFileForEditor,
+  searchFiles,
+  writeFileFromEditor
+} from './workspace/files'
 import type { ActionName, ActionReq, ActionRes } from '@shared/ipc'
 import { getState, update } from './store'
 import { createPty, disposePty, resizePty, writePty } from './terminal/pty'
@@ -197,6 +203,11 @@ export function registerIpcHandlers(): void {
   handle('fs:write', ({ path, content }) =>
     writeFileFromEditor(getState().workspaces, path, content)
   )
+  handle('fs:create', ({ workspaceId, parentPath, name, kind }) => {
+    const workspace = getState().workspaces.find((w) => w.id === workspaceId)
+    if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
+    return createEntry([workspace], parentPath, name, kind)
+  })
   handle('fs:search', ({ workspaceId, query }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)

@@ -49,6 +49,26 @@ Clicking a repository/worktree row opens the right Git panel for the exact check
 
 Tab-opening helpers derive their destination context from the new tab's own workspace/task fields. If an agent spawn or file-open promise finishes after the user has switched elsewhere, the tab is inserted and activated in its destination layout cache; the currently visible layout is untouched. Returning to the destination reveals the tab in its previously focused pane.
 
+## File explorer and entry creation
+
+Directory rows are loaded lazily through `fs:list`. The response includes entry kind, ignore state, repository ownership, and repository-root identity. The renderer maps entry names to file-type icons while continuing to render repository identity as the existing colored dot.
+
+```text
+Select/right-click file, folder, or worktree root
+  → resolve target directory (folder itself; file's parent; visible root fallback)
+  → choose New File or New Folder
+  → inline name input (Enter submits; Escape cancels)
+  → fs:create(workspaceId, parentPath, name, kind)
+  → main validates a single child name and realpath containment
+  → exclusive write (`wx`) or non-recursive mkdir
+  → refresh parent listing
+  → open new file tab or expand new folder
+```
+
+The authorized roots are the registered workspace path and task worktree paths already recorded under that workspace, including attached external worktrees. A symlinked parent resolving outside those roots is rejected. Existing entries are never replaced. Errors return to the inline input without dismissing it, so the user can correct the name.
+
+Right-click menus use the shared `OpenInMenu`: explorer actions (open/expand and create) appear first, followed by Reveal in Finder and configured application launchers. The header New File/New Folder buttons use the same creation state and target policy as the context menu.
+
 ## Tab context menu and batch closing
 
 1. Right-clicking a visible tab activates it and opens `TabContextMenu` at the pointer, clipped to the viewport.
@@ -89,12 +109,16 @@ Sidebar Claude/Codex action
   → agent:spawn(workspaceId, taskId, optional repoId)
   → resolve task effective root or repository worktree
   → create audited PTY with shimmed PATH
-  → store live agent session + open terminal tab
+  → store live agent session with its human-readable launch title
+  → append the titled durable history start event
+  → open terminal tab
 ```
 
 The shim logs Git/`gh` activity. Gated remote operations become pending approval records. The pending-operation watcher broadcasts them to Mission Control. User approval invokes `agent:approveRemote`, which reruns that exact command once through the audited path and refreshes the pending list.
 
 PTY output uses `push:pty:data`; exit uses `push:pty:exit`. Durable transcript history is stored separately from transient live sessions.
+
+The Agents right-sidebar mode loads durable history through `agent:sessionHistory` and merges it with `AppState.agentSessions`. With a task selected it filters to that task; in Primary it includes every session in the active workspace. Live records determine status, durable records determine transcript availability, and running sessions sort above completed sessions. Every row shows the stored session title; history written by older versions receives an agent/repository or agent/task-root fallback title. Terminal opens the surviving `term:<sessionId>` tab, while Transcript opens the durable read-only transcript and restores the original task context when it is still active.
 
 ## Git and review flow
 

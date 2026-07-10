@@ -34,7 +34,7 @@ The full request/response contract lives in `src/shared/ipc.ts`. This contract i
 
 ### React renderer
 
-`src/renderer/src/App.tsx` composes the sidebar, tab/pane grid, right-side Files/Git panel, status bar, task wizard, and global shortcuts.
+`src/renderer/src/App.tsx` composes the sidebar, tab/pane grid, right-side Files/Git/Agents panel, status bar, task wizard, and global shortcuts.
 
 Renderer state has two sources:
 
@@ -48,7 +48,10 @@ Key UI areas are:
 - `components/OpenInMenu.tsx`: shared Finder and configured-app popover shell.
 - `components/TabContextMenu.tsx`: pane-local close management, including agent preservation.
 - `components/UnsavedTabCloseDialog.tsx`: explicit discard confirmation for close-button and shortcut flows.
+- `components/FilePanel.tsx`: context-aware file explorer, row actions, and inline file/folder creation.
+- `components/FileEntryIcon.tsx`: compact file-type and open/closed-folder icon presentation; repository hue dots remain a separate identity signal.
 - `components/GitPanel.tsx`: source-control operations for one checkout at a time.
+- `components/AgentPanel.tsx`: active-context session list merged from live state and durable history.
 - `screens/ReviewView.tsx`: task diffs grouped by repository.
 - `screens/WorkspaceView.tsx`: repository table, active tasks, and scoped commands.
 - `screens/MissionControlView.tsx`: cross-workspace attention and agent status.
@@ -83,6 +86,20 @@ The pane grid's pure structural mutation lives in `gridModel.ts`. Dropping on le
 
 Electron's default macOS menu consumes `Cmd+W` before React receives a key event. `windows.ts` intercepts the exact, unmodified shortcut through `before-input-event`, prevents the window-close accelerator, and sends `push:ui:close-active-tab`. The renderer then closes the active tab in the focused group or asks for confirmation when it is a dirty editor. Modified shortcuts and key repeats are not intercepted.
 
+## File explorer architecture
+
+`FilePanel` is rooted at the active task's ready top-level worktrees, or at the workspace root when Primary/workspace mode is selected. Listings remain lazy through `fs:list`; repository roots retain their `repoColor` dot while `fileVisual.ts` classifies exact filenames and extensions for `FileEntryIcon`. Selection is renderer-only and determines where the header New File/New Folder actions operate. A selected directory is the target; a selected file targets its parent; no selection falls back to the first visible root.
+
+Right-clicking any file, directory, or worktree root opens the shared `OpenInMenu` shell at the pointer. Explorer-specific actions precede the existing Finder/configured-app actions. New entries use an inline input inside the target directory; Enter submits and Escape cancels. A successful file creation refreshes the parent and opens an editor tab, while a folder creation refreshes and expands the new directory.
+
+Creation crosses the typed bridge as `fs:create`. The main process accepts exactly one child name, rejects separators/traversal and existing targets, resolves the parent and every authorized root through `realpath`, and allows writes only below the registered workspace root or a worktree recorded on one of its tasks. Files use exclusive `wx` creation and folders use non-recursive `mkdir`, so neither path can overwrite an existing entry. `fs:write` uses the same workspace/worktree scope, including explicitly attached external worktrees.
+
+## Agent session sidebar
+
+`uiStore.rightPanel` selects Files, Git, or Agents. `AgentPanel` follows the current context: a selected task shows only its sessions; Primary shows all sessions for the active workspace. `agentSessionList.ts` merges transient live records with the durable JSONL history by session ID. Live state owns running/exited status, history supplies transcript availability, running sessions sort first, and the rest sort newest-first.
+
+New launches store the spawn label as `AgentSessionRecord.title` and write it into the durable start event. The field remains optional so pre-title history is compatible; the renderer reconstructs the same agent/repository or agent/task-root label for older records. Each row displays that title prominently and exposes terminal and transcript actions when those resources still exist. Opening either action restores the session's active task when that task remains active.
+
 ## Workspace and repository topology
 
 A workspace is a filesystem root plus registered repositories. Discovery only produces suggestions; registration explicitly grants operational scope.
@@ -113,6 +130,8 @@ The full `CleanupDialog` exposes per-worktree choices. The task ellipsis is a sh
 - Pure transformations and parsing use fast Vitest unit tests.
 - Tab close selection, drop-region calculation, grid insertion order, and shortcut recognition have focused pure tests.
 - Context-layout tests cover task-to-task, task-to-primary, cross-workspace isolation, exact restoration, and late async tab routing.
+- File-explorer tests cover filename-to-icon classification, toolbar target selection, exclusive entry creation, traversal/symlink escape rejection, and external recorded-worktree writes.
+- Agent-session list tests cover task/workspace scoping, live/history precedence, running-first ordering, explicit titles, and legacy title reconstruction.
 - Git and worktree behavior uses temporary repositories in `tests/fixtures/makeFixture.ts`.
 - Main-process Electron imports are replaced by `tests/stubs/electron.ts` where appropriate.
 - Lifecycle tests validate real directory and branch outcomes, including dirty protection, attached worktree survival, nested deletion ordering, and the task-menu shortcut.

@@ -22,6 +22,7 @@ const indexFile = join(tmpdir(), 'sessions', 'index.jsonl')
 function makeRecord(id: string, startedAt = new Date().toISOString()): AgentSessionRecord {
   return {
     id,
+    title: 'claude · repo',
     workspaceId: 'ws',
     taskId: 'task',
     repoId: 'repo',
@@ -43,7 +44,7 @@ describe('agent session history', () => {
     await recordSessionExit(id, 3)
 
     const entry = (await listSessionHistory(1000)).find((s) => s.id === id)
-    expect(entry).toMatchObject({ status: 'exited', exitCode: 3 })
+    expect(entry).toMatchObject({ title: 'claude · repo', status: 'exited', exitCode: 3 })
     expect(entry?.endedAt).toBeTruthy()
     expect(entry?.hasTranscript).toBe(false)
   })

@@ -39,6 +39,7 @@ import { Term } from './components/Term'
 import { TaskWizard } from './components/TaskWizard'
 import { BrowserTab } from './components/BrowserTab'
 import { CommandMenu } from './components/CommandMenu'
+import { AgentPanel } from './components/AgentPanel'
 import { EditorTab } from './components/EditorTab'
 import { DiffTab } from './components/DiffTab'
 import { TranscriptTab } from './components/TranscriptTab'
@@ -760,6 +761,8 @@ export default function App(): React.JSX.Element {
             <div className="flex shrink-0" style={{ width: ui.layout.rightWidth }}>
               {ui.rightPanel === 'git' ? (
                 <GitPanel workspace={workspace} state={state} />
+              ) : ui.rightPanel === 'agents' ? (
+                <AgentPanel workspace={workspace} task={task ?? undefined} state={state} />
               ) : (
                 <FilePanel workspace={workspace} task={task ?? undefined} />
               )}

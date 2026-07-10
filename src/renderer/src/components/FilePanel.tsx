@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { House, RefreshCw } from 'lucide-react'
+import { FilePlus2, FolderPlus, House, RefreshCw } from 'lucide-react'
 import type { TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
+import { creationParentPath, type ExplorerSelection } from '@/lib/fileExplorer'
 import { repoColor } from '@/lib/repoHue'
 import { openFileTab } from '../uiStore'
+import { FileEntryIcon } from './FileEntryIcon'
 import { OpenInMenu } from './OpenInMenu'
 import { PanelSwitch } from './PanelSwitch'
 
@@ -14,6 +16,26 @@ interface Entry {
   ignored: boolean
   ownerRepoId?: string
   isRepoRoot: boolean
+}
+
+interface SelectedEntry extends ExplorerSelection {
+  ownerRepoId?: string
+}
+
+interface CreationState {
+  parentPath: string
+  kind: 'file' | 'dir'
+  name: string
+  error?: string
+  busy: boolean
+}
+
+interface FileMenuState {
+  path: string
+  kind: 'file' | 'dir'
+  parentPath?: string
+  ownerRepoId?: string
+  anchor: DOMRect
 }
 
 /**
@@ -38,7 +60,9 @@ export function FilePanel({
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [filter, setFilter] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
+  const [openMenu, setOpenMenu] = useState<FileMenuState | null>(null)
+  const [selected, setSelected] = useState<SelectedEntry | null>(null)
+  const [creation, setCreation] = useState<CreationState | null>(null)
   const [pinWorkspaceRoot, setPinWorkspaceRoot] = useState(false)
 
   const ready = task?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
@@ -68,6 +92,9 @@ export function FilePanel({
 
   useEffect(() => {
     setChildren({})
+    setSelected(null)
+    setCreation(null)
+    setOpenMenu(null)
     // task view: every worktree root starts open — they are what the user
     // came to see; collapsing stays available per root
     setExpanded(new Set(rootsKey.split('\0')))
@@ -75,95 +102,220 @@ export function FilePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rootsKey, load])
 
+  function toggleDirectory(path: string): void {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(path)) next.delete(path)
+      else {
+        next.add(path)
+        if (!children[path]) void load(path)
+      }
+      return next
+    })
+  }
+
   function toggle(entry: Entry): void {
     if (entry.kind !== 'dir') {
       openFileTab(workspace.id, entry.path, repoNameFor(entry.ownerRepoId))
       return
     }
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(entry.path)) {
-        next.delete(entry.path)
-      } else {
-        next.add(entry.path)
-        if (!children[entry.path]) void load(entry.path)
-      }
-      return next
-    })
+    toggleDirectory(entry.path)
   }
 
   function repoNameFor(repoId?: string): string | undefined {
     return workspace.repos.find((r) => r.id === repoId)?.name
   }
 
-  function renderLevel(path: string, depth: number): React.JSX.Element[] {
+  function beginCreate(parentPath: string, kind: 'file' | 'dir'): void {
+    setOpenMenu(null)
+    setFilter('')
+    setExpanded((prev) => new Set(prev).add(parentPath))
+    if (!children[parentPath]) void load(parentPath)
+    setCreation({ parentPath, kind, name: '', busy: false })
+  }
+
+  async function submitCreation(): Promise<void> {
+    if (!creation || creation.busy) return
+    const name = creation.name.trim()
+    if (!name) {
+      setCreation({ ...creation, error: 'Enter a name' })
+      return
+    }
+    setCreation({ ...creation, name, error: undefined, busy: true })
+    try {
+      const created = await window.gris.invoke('fs:create', {
+        workspaceId: workspace.id,
+        parentPath: creation.parentPath,
+        name,
+        kind: creation.kind
+      })
+      setSelected({ path: created.path, kind: created.kind, parentPath: creation.parentPath })
+      if (created.kind === 'dir') {
+        setChildren((prev) => ({ ...prev, [created.path]: [] }))
+        setExpanded((prev) => new Set(prev).add(created.path))
+      } else {
+        openFileTab(workspace.id, created.path)
+      }
+      setCreation(null)
+      await load(creation.parentPath)
+    } catch (cause) {
+      setCreation((current) =>
+        current
+          ? {
+              ...current,
+              busy: false,
+              error: cause instanceof Error ? cause.message : String(cause)
+            }
+          : null
+      )
+    }
+  }
+
+  function renderCreator(depth: number): React.JSX.Element | null {
+    if (!creation) return null
+    return (
+      <div style={{ paddingLeft: `${depth * 14 + 22}px` }} className="py-0.5 pr-1">
+        <div className="flex min-w-0 items-center gap-1.5 rounded-md border border-primary/35 bg-background/80 px-1.5 py-1 shadow-sm">
+          <FileEntryIcon name={creation.name} kind={creation.kind} className="h-3.5 w-3.5" />
+          <input
+            autoFocus
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs outline-none placeholder:text-muted-foreground/50"
+            aria-label={creation.kind === 'dir' ? 'New folder name' : 'New file name'}
+            placeholder={creation.kind === 'dir' ? 'folder name' : 'file name'}
+            value={creation.name}
+            disabled={creation.busy}
+            onChange={(event) =>
+              setCreation((current) =>
+                current ? { ...current, name: event.target.value, error: undefined } : null
+              )
+            }
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void submitCreation()
+              if (event.key === 'Escape') setCreation(null)
+            }}
+          />
+        </div>
+        {creation.error && (
+          <p className="px-1.5 pt-1 text-[10px] text-destructive">{creation.error}</p>
+        )}
+      </div>
+    )
+  }
+
+  function showContextMenu(event: React.MouseEvent, target: SelectedEntry): void {
+    event.preventDefault()
+    event.stopPropagation()
+    setSelected(target)
+    setOpenMenu({
+      ...target,
+      anchor: new DOMRect(event.clientX, event.clientY, 0, 0)
+    })
+  }
+
+  function renderLevel(path: string, depth: number): React.JSX.Element {
     const entries = children[path] ?? []
     const visible = filter
       ? entries.filter((e) => e.name.toLowerCase().includes(filter.toLowerCase()) || e.kind === 'dir')
       : entries
-    return visible.map((entry) => {
-      const isOpen = expanded.has(entry.path)
-      const ownerName = entry.isRepoRoot ? repoNameFor(entry.ownerRepoId) : undefined
-      return (
-        <div key={entry.path}>
-          <div className="group/row flex items-center">
-          <button
-            className="group flex w-full min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-[3px] text-left hover:bg-accent"
-            style={{ paddingLeft: `${depth * 14 + 6}px` }}
-            onClick={() => toggle(entry)}
-            onDoubleClick={() => void window.gris.invoke('fs:reveal', { path: entry.path })}
-            title={`${entry.path}${entry.ignored ? '\n(gitignored)' : ''}\nclick: ${entry.kind === 'dir' ? 'expand' : 'open in editor'} · double-click: reveal in Finder`}
-          >
-            {entry.kind === 'dir' ? (
-              <span
-                className={cn(
-                  'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform',
-                  isOpen && 'rotate-90'
+    return (
+      <>
+        {creation?.parentPath === path && renderCreator(depth)}
+        {visible.map((entry) => {
+          const isOpen = expanded.has(entry.path)
+          const ownerName = entry.isRepoRoot ? repoNameFor(entry.ownerRepoId) : undefined
+          const selection: SelectedEntry = {
+            path: entry.path,
+            kind: entry.kind,
+            parentPath: path,
+            ownerRepoId: entry.ownerRepoId
+          }
+          const isSelected = selected?.path === entry.path
+          return (
+            <div key={entry.path}>
+              <div className="group/row flex items-center">
+                <button
+                  className={cn(
+                    'group flex w-full min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-[3px] text-left hover:bg-accent',
+                    isSelected && 'bg-accent/70'
+                  )}
+                  style={{ paddingLeft: `${depth * 14 + 6}px` }}
+                  onClick={() => {
+                    setSelected(selection)
+                    toggle(entry)
+                  }}
+                  onContextMenu={(event) => showContextMenu(event, selection)}
+                  onDoubleClick={() => void window.gris.invoke('fs:reveal', { path: entry.path })}
+                  title={`${entry.path}${entry.ignored ? '\n(gitignored)' : ''}\nclick: ${entry.kind === 'dir' ? 'expand' : 'open in editor'} · right-click: actions · double-click: reveal in Finder`}
+                >
+                  {entry.kind === 'dir' ? (
+                    <span
+                      className={cn(
+                        'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform',
+                        isOpen && 'rotate-90'
+                      )}
+                    >
+                      ›
+                    </span>
+                  ) : (
+                    <span className="w-3 shrink-0" />
+                  )}
+                  <FileEntryIcon name={entry.name} kind={entry.kind} open={isOpen} />
+                  {entry.isRepoRoot && ownerName ? (
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ background: repoColor(ownerName) }}
+                    />
+                  ) : entry.isRepoRoot ? (
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full border border-muted-foreground/50" />
+                  ) : null}
+                  <span
+                    className={cn(
+                      'truncate font-mono text-xs',
+                      entry.ignored && 'ignored-entry',
+                      entry.kind === 'dir' && !entry.ignored && 'text-foreground/90'
+                    )}
+                  >
+                    {entry.name}
+                  </span>
+                  {entry.ignored && (
+                    <span className="ml-auto shrink-0 pr-1 text-[10px] text-muted-foreground/50">
+                      ⊘
+                    </span>
+                  )}
+                </button>
+                {entry.isRepoRoot && (
+                  <button
+                    className="hidden shrink-0 rounded px-1 py-[3px] text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/row:inline"
+                    title="File and app actions"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setSelected(selection)
+                      setOpenMenu({
+                        ...selection,
+                        anchor: event.currentTarget.getBoundingClientRect()
+                      })
+                    }}
+                  >
+                    ⋯
+                  </button>
                 )}
-              >
-                ›
-              </span>
-            ) : (
-              <span className="w-3 shrink-0" />
-            )}
-            {entry.isRepoRoot && ownerName ? (
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{ background: repoColor(ownerName) }}
-              />
-            ) : entry.isRepoRoot ? (
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full border border-muted-foreground/50" />
-            ) : null}
-            <span
-              className={cn(
-                'truncate font-mono text-xs',
-                entry.ignored && 'ignored-entry',
-                entry.kind === 'dir' && !entry.ignored && 'text-foreground/90'
-              )}
-            >
-              {entry.name}
-            </span>
-            {entry.ignored && (
-              <span className="ml-auto shrink-0 pr-1 text-[10px] text-muted-foreground/50">⊘</span>
-            )}
-          </button>
-          {entry.isRepoRoot && (
-            <button
-              className="hidden shrink-0 rounded px-1 py-[3px] text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/row:inline"
-              title="Open this repo in Finder or a configured app"
-              onClick={(e) =>
-                setOpenMenu({ path: entry.path, anchor: e.currentTarget.getBoundingClientRect() })
-              }
-            >
-              ⋯
-            </button>
-          )}
-          </div>
-          {isOpen && renderLevel(entry.path, depth + 1)}
-        </div>
-      )
-    })
+              </div>
+              {isOpen && renderLevel(entry.path, depth + 1)}
+            </div>
+          )
+        })}
+      </>
+    )
   }
+
+  const toolbarParent = creationParentPath(selected, roots[0])
+  const menuParent = openMenu
+    ? openMenu.kind === 'dir'
+      ? openMenu.path
+      : (openMenu.parentPath ?? roots[0])
+    : roots[0]
+  const menuRow =
+    'flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-accent'
 
   return (
     <aside className="flex w-full flex-col border-l border-border bg-panel/60">
@@ -197,6 +349,22 @@ export function FilePanel({
           <PanelSwitch />
         </div>
         <button
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          title={`New file in ${toolbarParent}`}
+          onClick={() => beginCreate(toolbarParent, 'file')}
+        >
+          <FilePlus2 size={13} />
+        </button>
+        <button
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          title={`New folder in ${toolbarParent}`}
+          onClick={() => beginCreate(toolbarParent, 'dir')}
+        >
+          <FolderPlus size={13} />
+        </button>
+        <button
           className="rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           title="Refresh"
@@ -217,7 +385,13 @@ export function FilePanel({
           onChange={(e) => setFilter(e.target.value)}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
+        onContextMenu={(event) => {
+          if (event.target !== event.currentTarget) return
+          showContextMenu(event, { path: roots[0], kind: 'dir' })
+        }}
+      >
         {error ? (
           <p className="px-2 py-2 text-xs text-destructive">{error}</p>
         ) : taskScoped ? (
@@ -230,19 +404,22 @@ export function FilePanel({
                 <div key={wt.id}>
                   <div className="group/row flex items-center">
                     <button
-                      className="flex w-full min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-[3px] text-left hover:bg-accent"
-                      title={`${wt.path}\n${wt.branch}`}
+                      className={cn(
+                        'flex w-full min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-[3px] text-left hover:bg-accent',
+                        selected?.path === wt.path && 'bg-accent/70'
+                      )}
+                      title={`${wt.path}\n${wt.branch}\nright-click: actions`}
                       onClick={() => {
-                        setExpanded((prev) => {
-                          const next = new Set(prev)
-                          if (next.has(wt.path)) next.delete(wt.path)
-                          else {
-                            next.add(wt.path)
-                            if (!children[wt.path]) void load(wt.path)
-                          }
-                          return next
-                        })
+                        setSelected({ path: wt.path, kind: 'dir', ownerRepoId: wt.repoId })
+                        toggleDirectory(wt.path)
                       }}
+                      onContextMenu={(event) =>
+                        showContextMenu(event, {
+                          path: wt.path,
+                          kind: 'dir',
+                          ownerRepoId: wt.repoId
+                        })
+                      }
                     >
                       <span
                         className={cn(
@@ -252,6 +429,7 @@ export function FilePanel({
                       >
                         ›
                       </span>
+                      <FileEntryIcon name={name} kind="dir" open={isOpen} />
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
                         style={{ background: repoColor(name) }}
@@ -263,10 +441,20 @@ export function FilePanel({
                     </button>
                     <button
                       className="hidden shrink-0 rounded px-1 py-[3px] text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/row:inline"
-                      title="Open this worktree in Finder or a configured app"
-                      onClick={(e) =>
-                        setOpenMenu({ path: wt.path, anchor: e.currentTarget.getBoundingClientRect() })
-                      }
+                      title="File and app actions"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        const target = {
+                          path: wt.path,
+                          kind: 'dir' as const,
+                          ownerRepoId: wt.repoId
+                        }
+                        setSelected(target)
+                        setOpenMenu({
+                          ...target,
+                          anchor: event.currentTarget.getBoundingClientRect()
+                        })
+                      }}
                     >
                       ⋯
                     </button>
@@ -293,7 +481,48 @@ export function FilePanel({
         )}
       </div>
       {openMenu && (
-        <OpenInMenu path={openMenu.path} anchor={openMenu.anchor} onClose={() => setOpenMenu(null)} />
+        <OpenInMenu
+          path={openMenu.path}
+          anchor={openMenu.anchor}
+          onClose={() => setOpenMenu(null)}
+          leadingActions={
+            <>
+              {openMenu.kind === 'file' ? (
+                <button
+                  className={menuRow}
+                  onClick={() => {
+                    openFileTab(
+                      workspace.id,
+                      openMenu.path,
+                      repoNameFor(openMenu.ownerRepoId)
+                    )
+                    setOpenMenu(null)
+                  }}
+                >
+                  Open in editor
+                </button>
+              ) : (
+                <button
+                  className={menuRow}
+                  onClick={() => {
+                    toggleDirectory(openMenu.path)
+                    setOpenMenu(null)
+                  }}
+                >
+                  {expanded.has(openMenu.path) ? 'Collapse folder' : 'Expand folder'}
+                </button>
+              )}
+              <div className="my-1 border-t border-border" />
+              <button className={menuRow} onClick={() => beginCreate(menuParent, 'file')}>
+                <FilePlus2 size={12} /> New File…
+              </button>
+              <button className={menuRow} onClick={() => beginCreate(menuParent, 'dir')}>
+                <FolderPlus size={12} /> New Folder…
+              </button>
+              <div className="my-1 border-t border-border" />
+            </>
+          }
+        />
       )}
     </aside>
   )

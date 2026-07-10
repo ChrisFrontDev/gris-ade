@@ -1,5 +1,5 @@
-import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import type { WorkspaceRoot } from '@shared/types'
 import { runGit } from '../git/exec'
 import { nearestGitDir, resolveOwner } from './ownership'
@@ -60,7 +60,10 @@ export async function readFileForEditor(path: string): Promise<{ content: string
 }
 
 function insideWorkspace(workspaces: WorkspaceRoot[], path: string): boolean {
-  return workspaces.some((w) => path === w.path || path.startsWith(w.path + sep))
+  return workspaces.some((workspace) =>
+    [workspace.path, ...workspace.tasks.flatMap((task) => task.worktrees.map((worktree) => worktree.path))]
+      .some((root) => path === root || path.startsWith(root + sep))
+  )
 }
 
 export async function writeFileFromEditor(
@@ -69,9 +72,64 @@ export async function writeFileFromEditor(
   content: string
 ): Promise<void> {
   if (!insideWorkspace(workspaces, path)) {
-    throw new Error('Refusing to write outside registered workspaces')
+    throw new Error('Refusing to write outside registered workspaces and worktrees')
   }
   await writeFile(path, content, 'utf8')
+}
+
+function containsPath(root: string, candidate: string): boolean {
+  const rel = relative(root, candidate)
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+}
+
+function validateEntryName(name: string): void {
+  if (
+    name === '' ||
+    name !== name.trim() ||
+    name === '.' ||
+    name === '..' ||
+    /[\\/\0]/.test(name)
+  ) {
+    throw new Error('Enter a single file or folder name without path separators')
+  }
+}
+
+/** Create one empty child without ever overwriting an existing entry. */
+export async function createEntry(
+  workspaces: WorkspaceRoot[],
+  parentPath: string,
+  name: string,
+  kind: 'file' | 'dir'
+): Promise<{ path: string; kind: 'file' | 'dir' }> {
+  validateEntryName(name)
+
+  const resolvedParent = await realpath(parentPath)
+  const writableRoots = workspaces.flatMap((workspace) => [
+    workspace.path,
+    ...workspace.tasks.flatMap((task) => task.worktrees.map((worktree) => worktree.path))
+  ])
+  const insideRegisteredWorkspace = await Promise.all(
+    writableRoots.map(async (root) => {
+      const resolvedRoot = await realpath(root).catch(() => undefined)
+      return resolvedRoot ? containsPath(resolvedRoot, resolvedParent) : false
+    })
+  ).then((checks) => checks.some(Boolean))
+
+  if (!insideRegisteredWorkspace) {
+    throw new Error('Refusing to create outside registered workspaces and worktrees')
+  }
+
+  const path = join(parentPath, name)
+  try {
+    if (kind === 'dir') await mkdir(path)
+    else await writeFile(path, '', { encoding: 'utf8', flag: 'wx' })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error(`An entry named “${name}” already exists`)
+    }
+    throw error
+  }
+  return { path, kind }
 }
 
 const SEARCH_SKIP = new Set(['node_modules', '.git', 'dist', 'out', 'build', 'tmp', '.venv', 'venv'])

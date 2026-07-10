@@ -207,6 +207,8 @@ export type SyncResult =
 /** A live agent PTY session. id doubles as the pty id. Transient. */
 export interface AgentSessionRecord {
   id: string
+  /** Human-readable launch label. Optional for history written by older app versions. */
+  title?: string
   workspaceId: string
   taskId: string
   /** absent = the agent was launched at the task's effective root, not in one repo */

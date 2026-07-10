@@ -65,6 +65,7 @@ export async function spawnAgent(
   })
   const record = registerAgentSession({
     id,
+    title: label,
     workspaceId: workspace.id,
     taskId,
     repoId,

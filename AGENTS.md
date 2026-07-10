@@ -55,6 +55,9 @@ The task-row shortcut follows these same rules: `directTaskCleanup` maps Gris-cr
 - Context menus may group secondary actions, but destructive actions belong after a separator and need explicit confirmation plus precise consequences.
 - Keep task context selection separate from tab state: main-process `task:setActive` owns working context; `uiStore` owns tabs and panes.
 - Reuse `OpenInMenu` for Finder/configured-app actions instead of duplicating launcher state.
+- File-tree icons communicate entry type; repository/worktree identity remains a separate `repoColor` dot and must not be replaced by the folder icon.
+- File/folder creation must go through typed `fs:create`, accept one child name, refuse overwrites, and validate realpath containment against the registered workspace plus its recorded task worktrees.
+- The Agents right panel follows active context: selected task only, or all sessions in the workspace for Primary. Preserve explicit session titles and the legacy fallback for older durable history.
 - Show async loading and failure states for destructive operations. Never infer that a worktree is clean solely from stale renderer state; request a live cleanup plan.
 - Tab bulk-close actions operate on the visible strip, preserve dirty editors, and identify managed agent terminals through the tab's `agent` metadata rather than its label.
 - Tab edge drops must use the pure grid/region helpers so left/right map to row splits, top/bottom map to column splits, and center drops only move between existing panes.

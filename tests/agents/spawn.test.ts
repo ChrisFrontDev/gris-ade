@@ -86,6 +86,7 @@ describe('spawnAgent', () => {
       })
     )
     expect(getState().agentSessions[0]).toMatchObject({
+      title: 'claude · svc-api',
       taskId: 't1',
       repoId: 'r1',
       worktreeId: 'wt1',
@@ -108,7 +109,12 @@ describe('spawnAgent', () => {
     const session = getState().agentSessions[0]
     expect(session.repoId).toBeUndefined()
     expect(session.worktreeId).toBeUndefined()
-    expect(session).toMatchObject({ taskId: 't1', agent: 'codex', status: 'running' })
+    expect(session).toMatchObject({
+      title: 'codex · add-sso (root)',
+      taskId: 't1',
+      agent: 'codex',
+      status: 'running'
+    })
   })
 
   it('refuses a root spawn while no worktree is ready', async () => {

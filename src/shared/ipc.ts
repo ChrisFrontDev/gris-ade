@@ -172,8 +172,13 @@ export interface Actions {
   'os:setOpenTargets': { req: { targets: OpenTarget[] }; res: void }
   /** Read a file for the editor. */
   'fs:read': { req: { path: string }; res: { content: string; binary: boolean } }
-  /** Write editor contents back. Only paths inside a workspace are allowed. */
+  /** Write editor contents back. Only registered workspace/worktree paths are allowed. */
   'fs:write': { req: { path: string; content: string }; res: void }
+  /** Create one empty file or folder inside a registered workspace. Never overwrites. */
+  'fs:create': {
+    req: { workspaceId: string; parentPath: string; name: string; kind: 'file' | 'dir' }
+    res: { path: string; kind: 'file' | 'dir' }
+  }
   /** Name-substring file search across the workspace (bounded walk). */
   'fs:search': {
     req: { workspaceId: string; query: string }

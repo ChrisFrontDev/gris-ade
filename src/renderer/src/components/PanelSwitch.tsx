@@ -9,7 +9,7 @@ export function PanelSwitch(): React.JSX.Element {
       className="flex items-center gap-0.5"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
-      {(['files', 'git'] as const).map((mode) => (
+      {(['files', 'git', 'agents'] as const).map((mode) => (
         <button
           key={mode}
           className={cn(
@@ -18,7 +18,13 @@ export function PanelSwitch(): React.JSX.Element {
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:text-foreground'
           )}
-          title={mode === 'files' ? 'file tree' : 'source control (⌘⇧G)'}
+          title={
+            mode === 'files'
+              ? 'file tree'
+              : mode === 'git'
+                ? 'source control (⌘⇧G)'
+                : 'agent sessions'
+          }
           onClick={() => setRightPanel(mode)}
         >
           {mode}
