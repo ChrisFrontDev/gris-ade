@@ -1,4 +1,8 @@
 import { useSyncExternalStore } from 'react'
+import { isDirtyEditorTab } from './lib/tabInteractions'
+import { insertGridSibling, type GridNode } from './lib/gridModel'
+
+export type { GridNode } from './lib/gridModel'
 
 /**
  * Center-area tab model, Orca-style: the overview, review surfaces,
@@ -37,6 +41,8 @@ export type Tab =
       ptyId: string
       cwd: string
       repoName?: string
+      /** Present only for PTYs launched as managed Claude/Codex agents. */
+      agent?: 'claude' | 'codex'
       workspaceId: string
       taskId?: string
     }
@@ -68,9 +74,7 @@ export type Tab =
  * direction — no depth or count limit. Leaves whose group loses its last
  * tab are pruned and single-child splits collapse.
  */
-export type GridNode =
-  | { id: string; kind: 'leaf' }
-  | { id: string; kind: 'split'; direction: 'row' | 'column'; children: GridNode[]; sizes: number[] }
+export type SplitEdge = 'left' | 'right' | 'top' | 'bottom'
 
 const MAIN_GROUP = 'main'
 const MIN_PANE_FRACTION = 0.1
@@ -166,40 +170,6 @@ export function groupOfTab(id: string): string {
 
 let groupCounter = 0
 
-/** Replace targetLeaf with a split (or extend a same-direction parent). */
-function insertSibling(
-  node: GridNode,
-  targetLeaf: string,
-  newLeaf: GridNode,
-  direction: 'row' | 'column'
-): GridNode {
-  if (node.kind === 'leaf') {
-    if (node.id !== targetLeaf) return node
-    return {
-      id: `split-${++groupCounter}`,
-      kind: 'split',
-      direction,
-      children: [node, newLeaf],
-      sizes: [0.5, 0.5]
-    }
-  }
-  const idx = node.children.findIndex((c) => c.kind === 'leaf' && c.id === targetLeaf)
-  if (idx >= 0 && node.direction === direction) {
-    // same-direction parent: become a sibling, sharing the target's space
-    const children = [...node.children]
-    const sizes = [...node.sizes]
-    const half = sizes[idx] / 2
-    sizes[idx] = half
-    children.splice(idx + 1, 0, newLeaf)
-    sizes.splice(idx + 1, 0, half)
-    return { ...node, children, sizes }
-  }
-  return {
-    ...node,
-    children: node.children.map((c) => insertSibling(c, targetLeaf, newLeaf, direction))
-  }
-}
-
 /** Remove a leaf; collapse single-child splits; renormalize sizes. */
 function removeLeaf(node: GridNode, leafId: string): GridNode | null {
   if (node.kind === 'leaf') return node.id === leafId ? null : node
@@ -259,7 +229,14 @@ export function splitGroup(groupId: string, direction: 'row' | 'column'): void {
   const groupTabs = state.tabs.filter((t) => (state.groupOf[t.id] ?? MAIN_GROUP) === groupId)
   if (groupTabs.length < 2) return
   const newId = `g-${++groupCounter}`
-  const grid = insertSibling(state.grid, groupId, { id: newId, kind: 'leaf' }, direction)
+  const grid = insertGridSibling(
+    state.grid,
+    groupId,
+    { id: newId, kind: 'leaf' },
+    direction,
+    'after',
+    `split-${++groupCounter}`
+  )
   const remaining = groupTabs.filter((t) => t.id !== tabId)
   set({
     ...state,
@@ -274,6 +251,51 @@ export function splitGroup(groupId: string, direction: 'row' | 'column'): void {
     // splitting means wanting to SEE both panes
     maximizedGroup: undefined,
     activeTabId: tabId
+  })
+}
+
+/**
+ * Split an arbitrary dragged tab beside a target pane. Unlike splitGroup,
+ * the tab does not need to be active and may come from another pane.
+ */
+export function splitTab(id: string, targetGroup: string, edge: SplitEdge): void {
+  const tab = state.tabs.find((candidate) => candidate.id === id)
+  if (!tab || !gridLeaves(state.grid).includes(targetGroup)) return
+  const source = groupOfTab(id)
+  const sourceTabs = state.tabs.filter((candidate) => groupOfTab(candidate.id) === source)
+  // A split needs a tab on each side. Moving a group's only tab beside itself
+  // would immediately create an empty pane, so treat it as a no-op.
+  if (source === targetGroup && sourceTabs.length < 2) return
+
+  const direction = edge === 'left' || edge === 'right' ? 'row' : 'column'
+  const placement = edge === 'left' || edge === 'top' ? 'before' : 'after'
+  const newGroup = `g-${++groupCounter}`
+  const inserted = insertGridSibling(
+    state.grid,
+    targetGroup,
+    { id: newGroup, kind: 'leaf' },
+    direction,
+    placement,
+    `split-${++groupCounter}`
+  )
+  const groupOf = { ...state.groupOf, [id]: newGroup }
+  const activeByGroup = { ...state.activeByGroup, [newGroup]: id }
+  if (state.activeByGroup[source] === id) {
+    const remaining = state.tabs.filter(
+      (candidate) => candidate.id !== id && (groupOf[candidate.id] ?? MAIN_GROUP) === source
+    )
+    activeByGroup[source] = remaining[remaining.length - 1]?.id
+  }
+
+  const { grid } = pruned(inserted, state.tabs, groupOf)
+  set({
+    ...state,
+    grid,
+    groupOf,
+    activeByGroup,
+    focusedGroup: newGroup,
+    maximizedGroup: undefined,
+    activeTabId: id
   })
 }
 
@@ -517,7 +539,13 @@ export function openMissionControl(): void {
 
 export function openTerminalTab(
   workspaceId: string,
-  session: { id: string; label: string; cwd: string; repoName?: string },
+  session: {
+    id: string
+    label: string
+    cwd: string
+    repoName?: string
+    agent?: 'claude' | 'codex'
+  },
   taskId?: string
 ): void {
   openTab({
@@ -527,6 +555,7 @@ export function openTerminalTab(
     ptyId: session.id,
     cwd: session.cwd,
     repoName: session.repoName,
+    agent: session.agent,
     workspaceId,
     taskId: contextTask(workspaceId, taskId)
   })
@@ -603,29 +632,45 @@ export function setBrowserLabel(id: string, label: string): void {
   })
 }
 
-export function closeTab(id: string): void {
-  const tab = state.tabs.find((t) => t.id === id)
-  if (!tab || tab.kind === 'overview') return
-  if (tab.kind === 'terminal') {
-    void window.gris.invoke('pty:dispose', { id: tab.ptyId })
+/** Close multiple tabs in one transaction so pane pruning and focus settle once. */
+export function closeTabs(ids: string[], options: { forceDirty?: boolean } = {}): void {
+  const requested = new Set(ids)
+  const removed = state.tabs.filter(
+    (tab) =>
+      requested.has(tab.id) &&
+      tab.kind !== 'overview' &&
+      (options.forceDirty || !isDirtyEditorTab(tab))
+  )
+  if (removed.length === 0) return
+  const removedIds = new Set(removed.map((tab) => tab.id))
+  for (const tab of removed) {
+    if (tab.kind === 'terminal') void window.gris.invoke('pty:dispose', { id: tab.ptyId })
   }
-  const group = groupOfTab(id)
-  const tabs = state.tabs.filter((t) => t.id !== id)
-  const groupOf = { ...state.groupOf }
-  delete groupOf[id]
 
-  // fall back within the SAME group, preferring the same context
-  // (workspace + task); a workspace-less sibling (overview/mission/board)
-  // is fine too; else the group goes empty and its pane is pruned
-  const inGroup = [...tabs].reverse().filter((t) => (groupOf[t.id] ?? MAIN_GROUP) === group)
-  const workspaceId = 'workspaceId' in tab ? tab.workspaceId : undefined
-  const sibling =
-    inGroup.find(
-      (t) => 'workspaceId' in t && t.workspaceId === workspaceId && taskOf(t) === taskOf(tab)
-    ) ?? inGroup[0]
+  const tabs = state.tabs.filter((tab) => !removedIds.has(tab.id))
+  const groupOf = { ...state.groupOf }
+  for (const id of removedIds) delete groupOf[id]
 
   const activeByGroup = { ...state.activeByGroup }
-  if (activeByGroup[group] === id) activeByGroup[group] = sibling?.id
+  for (const group of gridLeaves(state.grid)) {
+    const activeId = activeByGroup[group]
+    if (!activeId || !removedIds.has(activeId)) continue
+    const removedActive = removed.find((tab) => tab.id === activeId)
+    const inGroup = [...tabs]
+      .reverse()
+      .filter((tab) => (groupOf[tab.id] ?? MAIN_GROUP) === group)
+    const workspaceId =
+      removedActive && 'workspaceId' in removedActive ? removedActive.workspaceId : undefined
+    const sibling =
+      inGroup.find(
+        (tab) =>
+          removedActive &&
+          'workspaceId' in tab &&
+          tab.workspaceId === workspaceId &&
+          taskOf(tab) === taskOf(removedActive)
+      ) ?? inGroup[0]
+    activeByGroup[group] = sibling?.id
+  }
 
   const { grid, groups } = pruned(state.grid, tabs, groupOf)
   const focusedGroup = groups.has(state.focusedGroup)
@@ -641,11 +686,14 @@ export function closeTab(id: string): void {
     focusedGroup,
     maximizedGroup:
       state.maximizedGroup && groups.has(state.maximizedGroup) ? state.maximizedGroup : undefined,
-    activeTabId:
-      state.activeTabId === id
-        ? (sibling?.id ?? activeByGroup[focusedGroup] ?? 'overview')
-        : state.activeTabId
+    activeTabId: removedIds.has(state.activeTabId)
+      ? (activeByGroup[focusedGroup] ?? 'overview')
+      : state.activeTabId
   })
+}
+
+export function closeTab(id: string, forceDirty = false): void {
+  closeTabs([id], { forceDirty })
 }
 
 /** a PTY died on its own (agent exited) — mark the tab, keep it inspectable */

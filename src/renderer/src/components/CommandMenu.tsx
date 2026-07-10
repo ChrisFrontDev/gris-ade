@@ -81,7 +81,7 @@ export function CommandMenu({
       repoId,
       agent
     })
-    openTerminalTab(workspace.id, { ...session, repoName: repo?.name }, activeTask.id)
+    openTerminalTab(workspace.id, { ...session, repoName: repo?.name, agent }, activeTask.id)
     onClose()
   }
 

@@ -1,5 +1,7 @@
 import { join } from 'node:path'
 import { BrowserWindow, shell } from 'electron'
+import { PUSH } from '@shared/ipc'
+import { isCloseTabShortcut } from '@shared/shortcuts'
 
 export function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -26,6 +28,15 @@ export function createMainWindow(): BrowserWindow {
   win.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url)
     return { action: 'deny' }
+  })
+
+  // Electron's default macOS application menu owns Cmd+W and would close the
+  // BrowserWindow before React sees it. Convert that accelerator into a typed
+  // renderer command so Gris closes the focused tab instead.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (!isCloseTabShortcut(input)) return
+    event.preventDefault()
+    win.webContents.send(PUSH.closeActiveTab)
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {

@@ -45,6 +45,38 @@ Clicking a task or primary group calls `task:setActive`. Main stores `activeWork
 
 Clicking a repository/worktree row opens the right Git panel for the exact checkout. Double-clicking requests `pty:openScoped`, and main resolves the correct primary path, task worktree, or effective root before creating the PTY.
 
+## Tab context menu and batch closing
+
+1. Right-clicking a visible tab activates it and opens `TabContextMenu` at the pointer, clipped to the viewport.
+2. `tabIdsForCloseAction` resolves Close, Close Others, Close to the Right, Close Saved, Close All Except Agents, or Close All against that pane's visible strip.
+3. Bulk actions always exclude dirty editor tabs. Close Saved affects saved editor tabs only; Close All also includes read-only views, browsers, and ordinary terminals.
+4. Close All Except Agents additionally excludes terminal tabs whose explicit `agent` metadata identifies Claude or Codex, whether the PTY is running or exited.
+5. Closing one dirty editor requires an explicit “Close without Saving” confirmation. The tab close button and `Cmd+W` use the shared discard dialog; the context menu confirms inline.
+6. `closeTabs` disposes every selected terminal PTY, removes all selected tabs in one UI-state transaction, selects fallbacks within their original groups, and prunes empty panes.
+
+## Tab drag and split creation
+
+1. Drag start writes the tab ID to the existing Gris drag MIME type and records it in `App` for live feedback.
+2. Dropping over another tab or strip retains the existing reorder/move behavior.
+3. Dragging over pane content calls `paneDropRegion`, which selects the nearest edge inside a 25% threshold or the center otherwise.
+4. A visual overlay previews `split left`, `split right`, `split top`, `split bottom`, or `move here` before the drop.
+5. Edge drops call `splitTab`; left/right create row siblings and top/bottom create column siblings. Before/after placement preserves the physical direction requested.
+6. Center drops move the tab to an existing pane. Center drops in the source pane are a no-op, and a pane's only tab cannot split beside itself because that would create an empty source.
+7. The destination becomes focused and maximization is cleared so the new split is immediately visible.
+
+## Cmd+W routing
+
+```text
+macOS Cmd+W
+  → BrowserWindow before-input-event
+  → exact-shortcut validation + preventDefault
+  → push:ui:close-active-tab
+  → renderer finds active tab in focused group
+  → close immediately, or confirm if editor is dirty
+```
+
+This path deliberately bypasses Electron's default window-close accelerator. The red traffic-light control and modified window shortcuts retain their native behavior.
+
 ## Agent launch and remote-operation approval
 
 ```text

@@ -287,7 +287,7 @@ function WorkspaceSection({
       repoId,
       agent
     })
-    openTerminalTab(workspace.id, { ...session, repoName }, taskId)
+    openTerminalTab(workspace.id, { ...session, repoName, agent }, taskId)
   }
 
   return (

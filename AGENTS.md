@@ -56,6 +56,8 @@ The task-row shortcut follows these same rules: `directTaskCleanup` maps Gris-cr
 - Keep task context selection separate from tab state: main-process `task:setActive` owns working context; `uiStore` owns tabs and panes.
 - Reuse `OpenInMenu` for Finder/configured-app actions instead of duplicating launcher state.
 - Show async loading and failure states for destructive operations. Never infer that a worktree is clean solely from stale renderer state; request a live cleanup plan.
+- Tab bulk-close actions operate on the visible strip, preserve dirty editors, and identify managed agent terminals through the tab's `agent` metadata rather than its label.
+- Tab edge drops must use the pure grid/region helpers so left/right map to row splits, top/bottom map to column splits, and center drops only move between existing panes.
 
 ## Coding standards
 

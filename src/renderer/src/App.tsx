@@ -20,6 +20,7 @@ import {
   setPanelWidth,
   setRightPanel,
   splitGroup,
+  splitTab,
   syncContext,
   tabsForContext,
   toggleMaximizedGroup,
@@ -28,6 +29,7 @@ import {
   type GridNode,
   type Tab
 } from './uiStore'
+import { paneDropRegion, type PaneDropRegion } from './lib/tabInteractions'
 import { ResizeHandle } from './components/ResizeHandle'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
@@ -40,6 +42,8 @@ import { EditorTab } from './components/EditorTab'
 import { DiffTab } from './components/DiffTab'
 import { TranscriptTab } from './components/TranscriptTab'
 import { GitPanel } from './components/GitPanel'
+import { TabContextMenu } from './components/TabContextMenu'
+import { UnsavedTabCloseDialog } from './components/UnsavedTabCloseDialog'
 import { KanbanView } from './screens/KanbanView'
 import { MissionControlView } from './screens/MissionControlView'
 import { ReviewView } from './screens/ReviewView'
@@ -57,6 +61,9 @@ function TabStrip({
   tabs,
   activeTabId,
   onOpenMenu,
+  onRequestClose,
+  onTabDragStart,
+  onTabDragEnd,
   trafficLightInset
 }: {
   workspace: WorkspaceRoot
@@ -70,10 +77,16 @@ function TabStrip({
   tabs: Tab[]
   activeTabId?: string
   onOpenMenu?: () => void
+  onRequestClose: (tab: Tab) => void
+  onTabDragStart: (tabId: string) => void
+  onTabDragEnd: () => void
   /** sidebar hidden → the macOS traffic lights overlap our top-left corner */
   trafficLightInset: boolean
 }): React.JSX.Element {
   const [dropTarget, setDropTarget] = useState<string | 'end' | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ tabId: string; x: number; y: number } | null>(
+    null
+  )
 
   function draggedId(e: React.DragEvent): string {
     return e.dataTransfer.getData(TAB_MIME)
@@ -123,7 +136,9 @@ function TabStrip({
           onDragStart={(e) => {
             e.dataTransfer.setData(TAB_MIME, tab.id)
             e.dataTransfer.effectAllowed = 'move'
+            onTabDragStart(tab.id)
           }}
+          onDragEnd={onTabDragEnd}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes(TAB_MIME)) {
               e.preventDefault()
@@ -139,6 +154,12 @@ function TabStrip({
             if (id && id !== tab.id) moveTab(id, { toGroup: group, beforeId: tab.id })
           }}
           onClick={() => activateTab(tab.id)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            activateTab(tab.id)
+            setContextMenu({ tabId: tab.id, x: e.clientX, y: e.clientY })
+          }}
         >
           {(tab.kind === 'terminal' || tab.kind === 'editor' || tab.kind === 'diff') &&
             tab.repoName && (
@@ -167,7 +188,7 @@ function TabStrip({
               className="ml-0.5 shrink-0 rounded px-0.5 leading-none text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100"
               onClick={(e) => {
                 e.stopPropagation()
-                closeTab(tab.id)
+                onRequestClose(tab)
               }}
             >
               ×
@@ -226,6 +247,43 @@ function TabStrip({
           )}
         </span>
       )}
+      {contextMenu &&
+        (() => {
+          const tab = tabs.find((candidate) => candidate.id === contextMenu.tabId)
+          return tab ? (
+            <TabContextMenu
+              tab={tab}
+              tabs={tabs}
+              point={contextMenu}
+              onClose={() => setContextMenu(null)}
+            />
+          ) : null
+        })()}
+    </div>
+  )
+}
+
+const DROP_REGION_CLASS: Record<PaneDropRegion, string> = {
+  left: 'inset-y-1 left-1 w-[48%]',
+  right: 'inset-y-1 right-1 w-[48%]',
+  top: 'inset-x-1 top-1 h-[48%]',
+  bottom: 'inset-x-1 bottom-1 h-[48%]',
+  center: 'inset-[18%]'
+}
+
+function PaneDropOverlay({ region }: { region: PaneDropRegion }): React.JSX.Element {
+  return (
+    <div className="pointer-events-none absolute inset-2 z-50 rounded-lg border border-primary/30 bg-primary/5 shadow-inner">
+      <div
+        className={cn(
+          'absolute flex items-center justify-center rounded-md border border-primary/70 bg-primary/15 shadow-lg backdrop-blur-[2px]',
+          DROP_REGION_CLASS[region]
+        )}
+      >
+        <span className="rounded bg-background/75 px-2 py-1 font-mono text-[10px] text-primary shadow-sm">
+          {region === 'center' ? 'move here' : `split ${region}`}
+        </span>
+      </div>
     </div>
   )
 }
@@ -346,10 +404,30 @@ export default function App(): React.JSX.Element {
   const ui = useUi()
   const [showWizard, setShowWizard] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
+  const [pendingDirtyClose, setPendingDirtyClose] = useState<
+    Extract<Tab, { kind: 'editor' }> | undefined
+  >()
+  const [draggedTabId, setDraggedTabId] = useState<string | null>(null)
+  const [paneDrop, setPaneDrop] = useState<{ group: string; region: PaneDropRegion } | null>(null)
+
+  function requestClose(tab: Tab): void {
+    if (tab.kind === 'editor' && tab.dirty) {
+      setPendingDirtyClose(tab)
+      return
+    }
+    closeTab(tab.id)
+  }
 
   useEffect(() => {
     return window.gris.on(PUSH.ptyExit, ({ id }) => markTerminalExited(id))
   }, [])
+
+  useEffect(() => {
+    return window.gris.on(PUSH.closeActiveTab, () => {
+      const tab = ui.tabs.find((candidate) => candidate.id === ui.activeTabId)
+      if (tab) requestClose(tab)
+    })
+  }, [ui.activeTabId, ui.tabs])
 
   // mirror the working context so new tabs are stamped with it
   useEffect(() => {
@@ -431,6 +509,12 @@ export default function App(): React.JSX.Element {
     const groupTabs = visibleTabs.filter((t) => (ui.groupOf[t.id] ?? 'main') === g)
     const active = groupTabs.find((t) => t.id === ui.activeByGroup[g]) ?? groupTabs[0]
     const globalCount = ui.tabs.filter((t) => (ui.groupOf[t.id] ?? 'main') === g).length
+    const draggedSource = draggedTabId ? (ui.groupOf[draggedTabId] ?? 'main') : undefined
+    const draggedSourceCount = draggedSource
+      ? ui.tabs.filter((candidate) => (ui.groupOf[candidate.id] ?? 'main') === draggedSource).length
+      : 0
+    const canSplitDragged =
+      !!draggedTabId && (draggedSource !== g || draggedSourceCount > 1)
     return (
       <div
         className={cn(
@@ -455,11 +539,55 @@ export default function App(): React.JSX.Element {
           tabs={groupTabs}
           activeTabId={active?.id}
           onOpenMenu={() => setShowMenu(true)}
+          onRequestClose={requestClose}
+          onTabDragStart={(tabId) => {
+            setDraggedTabId(tabId)
+            setPaneDrop(null)
+          }}
+          onTabDragEnd={() => {
+            setDraggedTabId(null)
+            setPaneDrop(null)
+          }}
           trafficLightInset={
             (g === firstLeaf || ui.maximizedGroup === g) && ui.layout.leftCollapsed
           }
         />
-        <div className="relative min-h-0 flex-1">
+        <div
+          className="relative min-h-0 flex-1"
+          onDragOver={(e) => {
+            if (!draggedTabId || !e.dataTransfer.types.includes(TAB_MIME)) return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            const rect = e.currentTarget.getBoundingClientRect()
+            const candidate = paneDropRegion(rect, e.clientX, e.clientY)
+            const region = candidate === 'center' || canSplitDragged ? candidate : 'center'
+            setPaneDrop((current) =>
+              current?.group === g && current.region === region ? current : { group: g, region }
+            )
+          }}
+          onDragLeave={(e) => {
+            const related = e.relatedTarget
+            if (!(related instanceof Node) || !e.currentTarget.contains(related)) setPaneDrop(null)
+          }}
+          onDrop={(e) => {
+            if (!draggedTabId) return
+            e.preventDefault()
+            e.stopPropagation()
+            const id = e.dataTransfer.getData(TAB_MIME) || draggedTabId
+            const rect = e.currentTarget.getBoundingClientRect()
+            const candidate =
+              paneDrop?.group === g ? paneDrop.region : paneDropRegion(rect, e.clientX, e.clientY)
+            const region = candidate === 'center' || canSplitDragged ? candidate : 'center'
+            if (region === 'center') {
+              if ((ui.groupOf[id] ?? 'main') !== g) moveTab(id, { toGroup: g })
+            } else {
+              splitTab(id, g, region)
+            }
+            setDraggedTabId(null)
+            setPaneDrop(null)
+          }}
+        >
+          {draggedTabId && paneDrop?.group === g && <PaneDropOverlay region={paneDrop.region} />}
           {/* overview / review render only when active; terminals, editors
               and browsers stay mounted (in their group's pane) so their
               state survives tab switches */}
@@ -583,6 +711,16 @@ export default function App(): React.JSX.Element {
       {showWizard && <TaskWizard workspace={workspace} onClose={() => setShowWizard(false)} />}
       {showMenu && (
         <CommandMenu workspace={workspace} taskId={task?.id} onClose={() => setShowMenu(false)} />
+      )}
+      {pendingDirtyClose && (
+        <UnsavedTabCloseDialog
+          tab={pendingDirtyClose}
+          onCancel={() => setPendingDirtyClose(undefined)}
+          onDiscard={() => {
+            closeTab(pendingDirtyClose.id, true)
+            setPendingDirtyClose(undefined)
+          }}
+        />
       )}
     </div>
   )

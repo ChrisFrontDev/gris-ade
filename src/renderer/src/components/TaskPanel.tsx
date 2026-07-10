@@ -297,7 +297,7 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                             .then((session) =>
                               openTerminalTab(
                                 workspace.id,
-                                { ...session, repoName: repo?.name },
+                                { ...session, repoName: repo?.name, agent },
                                 task.id
                               )
                             )

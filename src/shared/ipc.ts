@@ -284,7 +284,8 @@ export const ALLOWED_INVOKE_PREFIXES = [
 export const PUSH = {
   state: 'push:state',
   ptyData: 'push:pty:data',
-  ptyExit: 'push:pty:exit'
+  ptyExit: 'push:pty:exit',
+  closeActiveTab: 'push:ui:close-active-tab'
 } as const
 
 export type PushChannel = (typeof PUSH)[keyof typeof PUSH]
@@ -303,6 +304,7 @@ export interface PushPayloads {
   [PUSH.state]: AppState
   [PUSH.ptyData]: PtyDataEvent
   [PUSH.ptyExit]: PtyExitEvent
+  [PUSH.closeActiveTab]: void
 }
 
 /** Shape of the API the preload script exposes as window.gris. */
