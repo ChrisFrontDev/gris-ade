@@ -41,9 +41,13 @@ Partial setup failures remain recorded so successful worktrees stay usable and f
 
 ## Working-context selection and navigation
 
-Clicking a task or primary group calls `task:setActive`. Main stores `activeWorkspaceId`/`activeTaskId`. App mirrors that context into `uiStore` so new terminals, files, Git focus, and tabs are stamped with the correct workspace/task.
+Clicking a task or primary group calls `task:setActive`. Main stores `activeWorkspaceId`/`activeTaskId`. Before paint, App mirrors that context into `uiStore`. The store snapshots the departing context's grid, pane sizes, tab assignments, per-pane active tabs, focus, and maximization, then restores or initializes the destination layout. Primary is a separate context from every task, and identical task IDs in different workspaces remain separate because the workspace ID is part of the key.
+
+App keeps every visited context grid mounted in a stable keyed wrapper. Inactive wrappers are invisible and ignore pointer events, but retain their dimensions; xterm, Monaco, and webview children therefore keep runtime state without resizing PTYs to zero. Overview, review, mission, transcript, diff, and board surfaces render only in the active context.
 
 Clicking a repository/worktree row opens the right Git panel for the exact checkout. Double-clicking requests `pty:openScoped`, and main resolves the correct primary path, task worktree, or effective root before creating the PTY.
+
+Tab-opening helpers derive their destination context from the new tab's own workspace/task fields. If an agent spawn or file-open promise finishes after the user has switched elsewhere, the tab is inserted and activated in its destination layout cache; the currently visible layout is untouched. Returning to the destination reveals the tab in its previously focused pane.
 
 ## Tab context menu and batch closing
 

@@ -58,6 +58,8 @@ The task-row shortcut follows these same rules: `directTaskCleanup` maps Gris-cr
 - Show async loading and failure states for destructive operations. Never infer that a worktree is clean solely from stale renderer state; request a live cleanup plan.
 - Tab bulk-close actions operate on the visible strip, preserve dirty editors, and identify managed agent terminals through the tab's `agent` metadata rather than its label.
 - Tab edge drops must use the pure grid/region helpers so left/right map to row splits, top/bottom map to column splits, and center drops only move between existing panes.
+- Editor grids are scoped by workspace/task context. Mutations must update only the active `ContextLayoutState`; never reintroduce a global split tree shared by primary and task contexts.
+- Inactive context surfaces remain mounted with `visibility: hidden` so xterm, Monaco, and webview state survives switching without zero-size terminal resizes.
 
 ## Coding standards
 

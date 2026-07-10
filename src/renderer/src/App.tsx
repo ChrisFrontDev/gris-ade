@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Maximize2, Minimize2, SquareSplitHorizontal, SquareSplitVertical } from 'lucide-react'
 import { PUSH } from '@shared/ipc'
-import type { WorkspaceRoot } from '@shared/types'
+import type { AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { activeTask, activeWorkspace, useAppState } from './store'
@@ -30,6 +30,7 @@ import {
   type Tab
 } from './uiStore'
 import { paneDropRegion, type PaneDropRegion } from './lib/tabInteractions'
+import type { ContextLayoutState } from './lib/contextLayout'
 import { ResizeHandle } from './components/ResizeHandle'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
@@ -397,6 +398,217 @@ function GridView({
   )
 }
 
+/** One workspace/task surface. Inactive surfaces stay mounted but hidden. */
+function ContextSurface({
+  layout,
+  workspace,
+  task,
+  state,
+  tabs,
+  activeContext,
+  leftCollapsed,
+  onOpenMenu,
+  onRequestClose
+}: {
+  layout: ContextLayoutState
+  workspace: WorkspaceRoot
+  task?: TaskRecord
+  state: AppState
+  tabs: Tab[]
+  activeContext: boolean
+  leftCollapsed: boolean
+  onOpenMenu: () => void
+  onRequestClose: (tab: Tab) => void
+}): React.JSX.Element {
+  const [draggedTabId, setDraggedTabId] = useState<string | null>(null)
+  const [paneDrop, setPaneDrop] = useState<{ group: string; region: PaneDropRegion } | null>(null)
+  const visibleTabs = tabsForContext(tabs, layout.workspaceId, layout.taskId)
+  const leafIds = gridLeaves(layout.grid)
+  const firstLeaf = leafIds[0]
+  const multiPane = leafIds.length > 1
+
+  const renderPane = (group: string): React.JSX.Element => {
+    const groupTabs = visibleTabs.filter(
+      (tab) => (layout.groupOf[tab.id] ?? 'main') === group
+    )
+    const activeTab =
+      groupTabs.find((tab) => tab.id === layout.activeByGroup[group]) ?? groupTabs[0]
+    const draggedSource = draggedTabId ? (layout.groupOf[draggedTabId] ?? 'main') : undefined
+    const draggedSourceCount = draggedSource
+      ? visibleTabs.filter(
+          (candidate) => (layout.groupOf[candidate.id] ?? 'main') === draggedSource
+        ).length
+      : 0
+    const canSplitDragged =
+      !!draggedTabId && (draggedSource !== group || draggedSourceCount > 1)
+
+    return (
+      <div
+        className={cn(
+          'flex min-h-0 min-w-0 flex-1 flex-col',
+          activeContext &&
+            multiPane &&
+            !layout.maximizedGroup &&
+            group === layout.focusedGroup &&
+            'ring-1 ring-inset ring-primary/35'
+        )}
+        onMouseDownCapture={() => activeContext && focusGroup(group)}
+      >
+        <TabStrip
+          workspace={workspace}
+          group={group}
+          canSplit={groupTabs.length > 1}
+          canMaximize={multiPane}
+          isMaximized={layout.maximizedGroup === group}
+          contextLabel={
+            group === firstLeaf || layout.maximizedGroup === group
+              ? task
+                ? task.slug
+                : 'primary'
+              : undefined
+          }
+          tabs={groupTabs}
+          activeTabId={activeTab?.id}
+          onOpenMenu={activeContext ? onOpenMenu : undefined}
+          onRequestClose={onRequestClose}
+          onTabDragStart={(tabId) => {
+            setDraggedTabId(tabId)
+            setPaneDrop(null)
+          }}
+          onTabDragEnd={() => {
+            setDraggedTabId(null)
+            setPaneDrop(null)
+          }}
+          trafficLightInset={
+            activeContext &&
+            (group === firstLeaf || layout.maximizedGroup === group) &&
+            leftCollapsed
+          }
+        />
+        <div
+          className="relative min-h-0 flex-1"
+          onDragOver={(event) => {
+            if (!activeContext || !draggedTabId || !event.dataTransfer.types.includes(TAB_MIME)) {
+              return
+            }
+            event.preventDefault()
+            event.dataTransfer.dropEffect = 'move'
+            const rect = event.currentTarget.getBoundingClientRect()
+            const candidate = paneDropRegion(rect, event.clientX, event.clientY)
+            const region = candidate === 'center' || canSplitDragged ? candidate : 'center'
+            setPaneDrop((current) =>
+              current?.group === group && current.region === region
+                ? current
+                : { group, region }
+            )
+          }}
+          onDragLeave={(event) => {
+            const related = event.relatedTarget
+            if (!(related instanceof Node) || !event.currentTarget.contains(related)) {
+              setPaneDrop(null)
+            }
+          }}
+          onDrop={(event) => {
+            if (!activeContext || !draggedTabId) return
+            event.preventDefault()
+            event.stopPropagation()
+            const id = event.dataTransfer.getData(TAB_MIME) || draggedTabId
+            const rect = event.currentTarget.getBoundingClientRect()
+            const candidate =
+              paneDrop?.group === group
+                ? paneDrop.region
+                : paneDropRegion(rect, event.clientX, event.clientY)
+            const region = candidate === 'center' || canSplitDragged ? candidate : 'center'
+            if (region === 'center') {
+              if ((layout.groupOf[id] ?? 'main') !== group) moveTab(id, { toGroup: group })
+            } else {
+              splitTab(id, group, region)
+            }
+            setDraggedTabId(null)
+            setPaneDrop(null)
+          }}
+        >
+          {activeContext && draggedTabId && paneDrop?.group === group && (
+            <PaneDropOverlay region={paneDrop.region} />
+          )}
+
+          {activeContext && activeTab?.kind === 'overview' && (
+            <div className="h-full overflow-y-auto p-4">
+              <WorkspaceView workspace={workspace} state={state} />
+            </div>
+          )}
+          {activeContext && activeTab?.kind === 'review' && task && (
+            <ReviewView
+              workspace={workspace}
+              task={task}
+              onClose={() => closeTab(activeTab.id)}
+            />
+          )}
+          {activeContext && activeTab?.kind === 'diff' && (
+            <DiffTab workspaceId={activeTab.workspaceId} request={activeTab.request} />
+          )}
+          {activeContext && activeTab?.kind === 'mission' && (
+            <div className="h-full overflow-y-auto p-4">
+              <MissionControlView state={state} />
+            </div>
+          )}
+          {activeContext && activeTab?.kind === 'transcript' && (
+            <TranscriptTab sessionId={activeTab.sessionId} state={state} />
+          )}
+          {activeContext && activeTab?.kind === 'kanban' && (
+            <div className="h-full overflow-y-auto p-4">
+              <KanbanView state={state} />
+            </div>
+          )}
+
+          {visibleTabs
+            .filter(
+              (tab): tab is Extract<Tab, { kind: 'terminal' | 'editor' | 'browser' }> =>
+                (tab.kind === 'terminal' || tab.kind === 'editor' || tab.kind === 'browser') &&
+                (layout.groupOf[tab.id] ?? 'main') === group
+            )
+            .map((tab) => (
+              <div
+                key={tab.id}
+                className={cn(
+                  'absolute inset-0 bg-term',
+                  tab.kind === 'terminal' && 'p-1',
+                  !activeContext || tab.id !== activeTab?.id ? 'invisible' : undefined
+                )}
+              >
+                {tab.kind === 'terminal' ? (
+                  <Term ptyId={tab.ptyId} />
+                ) : tab.kind === 'editor' ? (
+                  <EditorTab path={tab.path} />
+                ) : (
+                  <BrowserTab tabId={tab.id} initialUrl={tab.url} />
+                )}
+              </div>
+            ))}
+
+          {activeContext && !activeTab && (
+            <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+              no tabs here in this context — drag one over
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className={cn(
+        'absolute inset-0 flex min-h-0 min-w-0',
+        !activeContext && 'invisible pointer-events-none'
+      )}
+      data-context-key={layout.key}
+    >
+      <GridView node={layout.grid} renderLeaf={renderPane} maximized={layout.maximizedGroup} />
+    </div>
+  )
+}
+
 export default function App(): React.JSX.Element {
   const state = useAppState()
   const workspace = activeWorkspace(state)
@@ -407,8 +619,6 @@ export default function App(): React.JSX.Element {
   const [pendingDirtyClose, setPendingDirtyClose] = useState<
     Extract<Tab, { kind: 'editor' }> | undefined
   >()
-  const [draggedTabId, setDraggedTabId] = useState<string | null>(null)
-  const [paneDrop, setPaneDrop] = useState<{ group: string; region: PaneDropRegion } | null>(null)
 
   function requestClose(tab: Tab): void {
     if (tab.kind === 'editor' && tab.dirty) {
@@ -430,7 +640,7 @@ export default function App(): React.JSX.Element {
   }, [ui.activeTabId, ui.tabs])
 
   // mirror the working context so new tabs are stamped with it
-  useEffect(() => {
+  useLayoutEffect(() => {
     syncContext(workspace?.id, task?.id)
   }, [workspace?.id, task?.id])
 
@@ -498,175 +708,14 @@ export default function App(): React.JSX.Element {
     )
   }
 
-  // only the selected context's tabs are visible (a task, or the
-  // workspace's primary checkouts); anything else falls back to overview
-  const visibleTabs = tabsForContext(ui.tabs, workspace.id, task?.id)
-  const leafIds = gridLeaves(ui.grid)
-  const firstLeaf = leafIds[0]
-  const multiPane = leafIds.length > 1
-
-  const renderPane = (g: string): React.JSX.Element => {
-    const groupTabs = visibleTabs.filter((t) => (ui.groupOf[t.id] ?? 'main') === g)
-    const active = groupTabs.find((t) => t.id === ui.activeByGroup[g]) ?? groupTabs[0]
-    const globalCount = ui.tabs.filter((t) => (ui.groupOf[t.id] ?? 'main') === g).length
-    const draggedSource = draggedTabId ? (ui.groupOf[draggedTabId] ?? 'main') : undefined
-    const draggedSourceCount = draggedSource
-      ? ui.tabs.filter((candidate) => (ui.groupOf[candidate.id] ?? 'main') === draggedSource).length
-      : 0
-    const canSplitDragged =
-      !!draggedTabId && (draggedSource !== g || draggedSourceCount > 1)
-    return (
-      <div
-        className={cn(
-          'flex min-h-0 min-w-0 flex-1 flex-col',
-          multiPane && !ui.maximizedGroup && g === ui.focusedGroup && 'ring-1 ring-inset ring-primary/35'
-        )}
-        onMouseDownCapture={() => focusGroup(g)}
-      >
-        <TabStrip
-          workspace={workspace}
-          group={g}
-          canSplit={globalCount > 1}
-          canMaximize={multiPane}
-          isMaximized={ui.maximizedGroup === g}
-          contextLabel={
-            g === firstLeaf || ui.maximizedGroup === g
-              ? task
-                ? task.slug
-                : 'primary'
-              : undefined
-          }
-          tabs={groupTabs}
-          activeTabId={active?.id}
-          onOpenMenu={() => setShowMenu(true)}
-          onRequestClose={requestClose}
-          onTabDragStart={(tabId) => {
-            setDraggedTabId(tabId)
-            setPaneDrop(null)
-          }}
-          onTabDragEnd={() => {
-            setDraggedTabId(null)
-            setPaneDrop(null)
-          }}
-          trafficLightInset={
-            (g === firstLeaf || ui.maximizedGroup === g) && ui.layout.leftCollapsed
-          }
-        />
-        <div
-          className="relative min-h-0 flex-1"
-          onDragOver={(e) => {
-            if (!draggedTabId || !e.dataTransfer.types.includes(TAB_MIME)) return
-            e.preventDefault()
-            e.dataTransfer.dropEffect = 'move'
-            const rect = e.currentTarget.getBoundingClientRect()
-            const candidate = paneDropRegion(rect, e.clientX, e.clientY)
-            const region = candidate === 'center' || canSplitDragged ? candidate : 'center'
-            setPaneDrop((current) =>
-              current?.group === g && current.region === region ? current : { group: g, region }
-            )
-          }}
-          onDragLeave={(e) => {
-            const related = e.relatedTarget
-            if (!(related instanceof Node) || !e.currentTarget.contains(related)) setPaneDrop(null)
-          }}
-          onDrop={(e) => {
-            if (!draggedTabId) return
-            e.preventDefault()
-            e.stopPropagation()
-            const id = e.dataTransfer.getData(TAB_MIME) || draggedTabId
-            const rect = e.currentTarget.getBoundingClientRect()
-            const candidate =
-              paneDrop?.group === g ? paneDrop.region : paneDropRegion(rect, e.clientX, e.clientY)
-            const region = candidate === 'center' || canSplitDragged ? candidate : 'center'
-            if (region === 'center') {
-              if ((ui.groupOf[id] ?? 'main') !== g) moveTab(id, { toGroup: g })
-            } else {
-              splitTab(id, g, region)
-            }
-            setDraggedTabId(null)
-            setPaneDrop(null)
-          }}
-        >
-          {draggedTabId && paneDrop?.group === g && <PaneDropOverlay region={paneDrop.region} />}
-          {/* overview / review render only when active; terminals, editors
-              and browsers stay mounted (in their group's pane) so their
-              state survives tab switches */}
-          {active && active.kind === 'overview' && (
-            <div className="h-full overflow-y-auto p-4">
-              <WorkspaceView workspace={workspace} state={state} />
-            </div>
-          )}
-          {active &&
-            active.kind === 'review' &&
-            (() => {
-              const reviewTask = workspace.tasks.find((t) => t.id === active.taskId)
-              return reviewTask ? (
-                <ReviewView
-                  workspace={workspace}
-                  task={reviewTask}
-                  onClose={() => closeTab(active.id)}
-                />
-              ) : null
-            })()}
-          {active && active.kind === 'diff' && (
-            <DiffTab workspaceId={active.workspaceId} request={active.request} />
-          )}
-          {active && active.kind === 'mission' && (
-            <div className="h-full overflow-y-auto p-4">
-              <MissionControlView state={state} />
-            </div>
-          )}
-          {active && active.kind === 'transcript' && (
-            <TranscriptTab sessionId={active.sessionId} state={state} />
-          )}
-          {active && active.kind === 'kanban' && (
-            <div className="h-full overflow-y-auto p-4">
-              <KanbanView state={state} />
-            </div>
-          )}
-          {ui.tabs
-            .filter(
-              (t): t is Extract<Tab, { kind: 'terminal' | 'editor' | 'browser' }> =>
-                (t.kind === 'terminal' || t.kind === 'editor' || t.kind === 'browser') &&
-                (ui.groupOf[t.id] ?? 'main') === g
-            )
-            .map((tab) => (
-              <div
-                key={tab.id}
-                className={cn(
-                  'absolute inset-0 bg-term',
-                  tab.kind === 'terminal' && 'p-1',
-                  tab.id !== active?.id && 'invisible'
-                )}
-              >
-                {tab.kind === 'terminal' ? (
-                  <Term ptyId={tab.ptyId} />
-                ) : tab.kind === 'editor' ? (
-                  <EditorTab path={tab.path} />
-                ) : (
-                  <BrowserTab tabId={tab.id} initialUrl={tab.url} />
-                )}
-              </div>
-            ))}
-          {!active && (
-            <div
-              className="flex h-full items-center justify-center text-xs text-muted-foreground"
-              onDragOver={(e) => {
-                if (e.dataTransfer.types.includes(TAB_MIME)) e.preventDefault()
-              }}
-              onDrop={(e) => {
-                e.preventDefault()
-                const id = e.dataTransfer.getData(TAB_MIME)
-                if (id) moveTab(id, { toGroup: g })
-              }}
-            >
-              no tabs here in this context — drag one over
-            </div>
-          )}
-        </div>
-      </div>
-    )
-  }
+  const mountedContexts = Object.values(ui.contextLayouts).flatMap((layout) => {
+    const contextWorkspace = state.workspaces.find((candidate) => candidate.id === layout.workspaceId)
+    if (!contextWorkspace) return []
+    const contextTask = layout.taskId
+      ? contextWorkspace.tasks.find((candidate) => candidate.id === layout.taskId)
+      : undefined
+    return [{ layout, workspace: contextWorkspace, task: contextTask }]
+  })
 
   return (
     <div className="flex h-screen flex-col">
@@ -684,8 +733,21 @@ export default function App(): React.JSX.Element {
           </>
         )}
 
-        <div className="flex min-w-0 flex-1">
-          <GridView node={ui.grid} renderLeaf={renderPane} maximized={ui.maximizedGroup} />
+        <div className="relative flex min-w-0 flex-1">
+          {mountedContexts.map((mounted) => (
+            <ContextSurface
+              key={mounted.layout.key}
+              layout={mounted.layout}
+              workspace={mounted.workspace}
+              task={mounted.task}
+              state={state}
+              tabs={ui.tabs}
+              activeContext={mounted.layout.key === ui.contextKey}
+              leftCollapsed={ui.layout.leftCollapsed}
+              onOpenMenu={() => setShowMenu(true)}
+              onRequestClose={requestClose}
+            />
+          ))}
         </div>
 
         {!ui.layout.rightCollapsed && (

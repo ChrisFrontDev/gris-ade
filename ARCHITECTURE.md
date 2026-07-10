@@ -73,11 +73,13 @@ The store broadcasts whole-state snapshots. This is intentionally simple for the
 
 ## Tab and pane interaction architecture
 
-`uiStore.ts` owns the tab list, active tab per editor group, focused group, tab-to-group assignments, and a recursive `GridNode` tree. Terminal tabs launched through `agent:spawn` carry explicit `agent: 'claude' | 'codex'` metadata; ordinary terminals do not. This makes “Close All Except Agents” independent of labels, exit status, or the transient agent-session retention window.
+`uiStore.ts` owns the global tab records plus an independent `ContextLayoutState` for every visited workspace/task context. The key is `<workspaceId>::<taskId>` or `<workspaceId>::primary`. Each snapshot owns its recursive `GridNode`, pane sizes, tab-to-pane assignments, active tab per pane, focused pane, and maximized pane. Switching context saves the departing snapshot and restores the destination; a first visit receives one `main` pane. Terminal tabs launched through `agent:spawn` carry explicit `agent: 'claude' | 'codex'` metadata; ordinary terminals do not. This makes “Close All Except Agents” independent of labels, exit status, or the transient agent-session retention window.
+
+`App.tsx` renders every visited context as a stable keyed surface. Only the active surface is visible and interactive; inactive surfaces use `visibility: hidden` rather than unmounting or `display: none`. Terminal, editor, and browser components therefore retain xterm scrollback, unsaved Monaco state, and webview navigation while still receiving real layout dimensions. Non-persistent overview/review/mission/board content renders only for the active context.
 
 The right-click menu resolves actions only against the tabs visible in its strip. `tabInteractions.ts` is the pure policy layer: it selects close candidates, preserves dirty editor tabs during bulk actions, recognizes managed agents, and maps pointer coordinates to pane drop regions. `closeTabs` applies selected closures in one state transaction, disposes terminal PTYs, recalculates active tabs, and prunes empty grid leaves once.
 
-The pane grid's pure structural mutation lives in `gridModel.ts`. Dropping on left/right inserts a row sibling, top/bottom inserts a column sibling, and center moves the tab to an existing group. The existing split toolbar calls the same grid model. A source pane is pruned only if moving the tab leaves it globally empty.
+The pane grid's pure structural mutation lives in `gridModel.ts`. Dropping on left/right inserts a row sibling, top/bottom inserts a column sibling, and center moves the tab to an existing group. The existing split toolbar calls the same grid model. A source pane is pruned only if moving the tab leaves it empty within that context. Tab opens carry workspace/task identity, so an asynchronous agent launch that completes after a context switch updates the destination layout rather than the currently rendered one.
 
 Electron's default macOS menu consumes `Cmd+W` before React receives a key event. `windows.ts` intercepts the exact, unmodified shortcut through `before-input-event`, prevents the window-close accelerator, and sends `push:ui:close-active-tab`. The renderer then closes the active tab in the focused group or asks for confirmation when it is a dirty editor. Modified shortcuts and key repeats are not intercepted.
 
@@ -110,6 +112,7 @@ The full `CleanupDialog` exposes per-worktree choices. The task ellipsis is a sh
 
 - Pure transformations and parsing use fast Vitest unit tests.
 - Tab close selection, drop-region calculation, grid insertion order, and shortcut recognition have focused pure tests.
+- Context-layout tests cover task-to-task, task-to-primary, cross-workspace isolation, exact restoration, and late async tab routing.
 - Git and worktree behavior uses temporary repositories in `tests/fixtures/makeFixture.ts`.
 - Main-process Electron imports are replaced by `tests/stubs/electron.ts` where appropriate.
 - Lifecycle tests validate real directory and branch outcomes, including dirty protection, attached worktree survival, nested deletion ordering, and the task-menu shortcut.

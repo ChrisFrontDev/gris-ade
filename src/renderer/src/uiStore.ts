@@ -1,6 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { isDirtyEditorTab } from './lib/tabInteractions'
 import { insertGridSibling, type GridNode } from './lib/gridModel'
+import {
+  createContextLayout,
+  editorContextKey,
+  MAIN_GROUP,
+  switchContextLayout,
+  type ContextLayoutState
+} from './lib/contextLayout'
 
 export type { GridNode } from './lib/gridModel'
 
@@ -76,10 +83,9 @@ export type Tab =
  */
 export type SplitEdge = 'left' | 'right' | 'top' | 'bottom'
 
-const MAIN_GROUP = 'main'
 const MIN_PANE_FRACTION = 0.1
 
-interface UiState {
+export interface UiState {
   tabs: Tab[]
   activeTabId: string
   /** which panel the right sidebar shows (Orca-style: files ⇄ source control) */
@@ -97,6 +103,10 @@ interface UiState {
   /** temporarily show ONE pane full-size; the grid stays intact (and its
    *  other panes stay mounted, just hidden) for an instant restore */
   maximizedGroup?: string
+  /** editor layout currently selected by AppState's workspace/task context */
+  contextKey?: string
+  /** independent primary/task layouts; visited contexts stay mounted in App */
+  contextLayouts: Record<string, ContextLayoutState>
 }
 
 export function gridLeaves(node: GridNode): string[] {
@@ -161,11 +171,17 @@ let state: UiState = {
   grid: { id: MAIN_GROUP, kind: 'leaf' },
   groupOf: {},
   activeByGroup: { [MAIN_GROUP]: 'overview' },
-  focusedGroup: MAIN_GROUP
+  focusedGroup: MAIN_GROUP,
+  contextLayouts: {}
 }
 
 export function groupOfTab(id: string): string {
   return state.groupOf[id] ?? MAIN_GROUP
+}
+
+function tabsInActiveContext(tabs = state.tabs): Tab[] {
+  const active = activeContextSnapshot(state)
+  return active ? tabsForContext(tabs, active.workspaceId, active.taskId) : tabs
 }
 
 let groupCounter = 0
@@ -202,6 +218,43 @@ function pruned(
   return { grid: next, groups: new Set(gridLeaves(next)) }
 }
 
+function withoutTabs(
+  layout: ContextLayoutState,
+  tabs: Tab[],
+  removedIds: Set<string>
+): ContextLayoutState {
+  const contextTabs = tabsForContext(tabs, layout.workspaceId, layout.taskId)
+  const groupOf = { ...layout.groupOf }
+  for (const id of removedIds) delete groupOf[id]
+  const activeByGroup = { ...layout.activeByGroup }
+  for (const group of gridLeaves(layout.grid)) {
+    const activeId = activeByGroup[group]
+    if (!activeId || !removedIds.has(activeId)) continue
+    const inGroup = [...contextTabs]
+      .reverse()
+      .filter((tab) => (groupOf[tab.id] ?? MAIN_GROUP) === group)
+    activeByGroup[group] = inGroup[0]?.id
+  }
+  const { grid, groups } = pruned(layout.grid, contextTabs, groupOf)
+  const focusedGroup = groups.has(layout.focusedGroup)
+    ? layout.focusedGroup
+    : gridLeaves(grid)[0]
+  return {
+    ...layout,
+    grid,
+    groupOf,
+    activeByGroup,
+    focusedGroup,
+    maximizedGroup:
+      layout.maximizedGroup && groups.has(layout.maximizedGroup)
+        ? layout.maximizedGroup
+        : undefined,
+    activeTabId: removedIds.has(layout.activeTabId)
+      ? (activeByGroup[focusedGroup] ?? 'overview')
+      : layout.activeTabId
+  }
+}
+
 /** Resize a pair of siblings inside one split container. */
 export function setGridSizes(containerId: string, index: number, first: number): void {
   const transform = (node: GridNode): GridNode => {
@@ -226,7 +279,9 @@ export function setGridSizes(containerId: string, index: number, first: number):
 export function splitGroup(groupId: string, direction: 'row' | 'column'): void {
   const tabId = state.activeByGroup[groupId]
   if (!tabId) return
-  const groupTabs = state.tabs.filter((t) => (state.groupOf[t.id] ?? MAIN_GROUP) === groupId)
+  const groupTabs = tabsInActiveContext().filter(
+    (tab) => (state.groupOf[tab.id] ?? MAIN_GROUP) === groupId
+  )
   if (groupTabs.length < 2) return
   const newId = `g-${++groupCounter}`
   const grid = insertGridSibling(
@@ -262,7 +317,7 @@ export function splitTab(id: string, targetGroup: string, edge: SplitEdge): void
   const tab = state.tabs.find((candidate) => candidate.id === id)
   if (!tab || !gridLeaves(state.grid).includes(targetGroup)) return
   const source = groupOfTab(id)
-  const sourceTabs = state.tabs.filter((candidate) => groupOfTab(candidate.id) === source)
+  const sourceTabs = tabsInActiveContext().filter((candidate) => groupOfTab(candidate.id) === source)
   // A split needs a tab on each side. Moving a group's only tab beside itself
   // would immediately create an empty pane, so treat it as a no-op.
   if (source === targetGroup && sourceTabs.length < 2) return
@@ -281,13 +336,13 @@ export function splitTab(id: string, targetGroup: string, edge: SplitEdge): void
   const groupOf = { ...state.groupOf, [id]: newGroup }
   const activeByGroup = { ...state.activeByGroup, [newGroup]: id }
   if (state.activeByGroup[source] === id) {
-    const remaining = state.tabs.filter(
+    const remaining = tabsInActiveContext().filter(
       (candidate) => candidate.id !== id && (groupOf[candidate.id] ?? MAIN_GROUP) === source
     )
     activeByGroup[source] = remaining[remaining.length - 1]?.id
   }
 
-  const { grid } = pruned(inserted, state.tabs, groupOf)
+  const { grid } = pruned(inserted, tabsInActiveContext(), groupOf)
   set({
     ...state,
     grid,
@@ -321,6 +376,27 @@ let context: { workspaceId?: string; taskId?: string } = {}
 
 export function syncContext(workspaceId?: string, taskId?: string): void {
   context = { workspaceId, taskId }
+  if (!workspaceId) return
+  const key = editorContextKey(workspaceId, taskId)
+  if (state.contextKey === key) return
+  const switched = switchContextLayout(
+    state.contextLayouts,
+    activeContextSnapshot(state),
+    workspaceId,
+    taskId
+  )
+  const active = switched.active
+  set({
+    ...state,
+    contextKey: active.key,
+    contextLayouts: switched.layouts,
+    grid: active.grid,
+    groupOf: active.groupOf,
+    activeByGroup: active.activeByGroup,
+    focusedGroup: active.focusedGroup,
+    maximizedGroup: active.maximizedGroup,
+    activeTabId: active.activeTabId
+  })
 }
 
 function contextTask(workspaceId: string, explicit?: string): string | undefined {
@@ -329,8 +405,26 @@ function contextTask(workspaceId: string, explicit?: string): string | undefined
 
 const listeners = new Set<() => void>()
 
+function activeContextSnapshot(source: UiState): ContextLayoutState | undefined {
+  if (!source.contextKey) return undefined
+  const metadata = source.contextLayouts[source.contextKey]
+  if (!metadata) return undefined
+  return {
+    ...metadata,
+    grid: source.grid,
+    groupOf: source.groupOf,
+    activeByGroup: source.activeByGroup,
+    focusedGroup: source.focusedGroup,
+    maximizedGroup: source.maximizedGroup,
+    activeTabId: source.activeTabId
+  }
+}
+
 function set(next: UiState): void {
-  state = next
+  const active = activeContextSnapshot(next)
+  state = active
+    ? { ...next, contextLayouts: { ...next.contextLayouts, [active.key]: active } }
+    : next
   for (const listener of listeners) listener()
 }
 
@@ -344,9 +438,28 @@ export function useUi(): UiState {
   )
 }
 
+/** Read-only snapshot for renderer diagnostics and state-model tests. */
+export function getUiSnapshot(): Readonly<UiState> {
+  return state
+}
+
 /** tab's task context: review tabs belong to their task, others to where they were opened */
 function taskOf(tab: Tab): string | undefined {
   return 'taskId' in tab ? tab.taskId : undefined
+}
+
+function contextKeyOfTab(tab: Tab): string | undefined {
+  return 'workspaceId' in tab
+    ? editorContextKey(tab.workspaceId, taskOf(tab))
+    : state.contextKey
+}
+
+function layoutForTab(tab: Tab): ContextLayoutState | undefined {
+  const key = contextKeyOfTab(tab)
+  if (!key) return undefined
+  if (key === state.contextKey) return activeContextSnapshot(state)
+  if (state.contextLayouts[key]) return state.contextLayouts[key]
+  return 'workspaceId' in tab ? createContextLayout(tab.workspaceId, taskOf(tab)) : undefined
 }
 
 /** tabs belonging to the selected context — a task, or a workspace's primary
@@ -362,7 +475,23 @@ export function tabsForContext(tabs: Tab[], workspaceId: string, taskId?: string
 export function activateTab(id: string): void {
   const tab = state.tabs.find((t) => t.id === id)
   if (!tab) return
-  const group = groupOfTab(id)
+  const key = contextKeyOfTab(tab)
+  const layout = layoutForTab(tab)
+  if (key && layout && key !== state.contextKey) {
+    const group = layout.groupOf[id] ?? MAIN_GROUP
+    const updated = {
+      ...layout,
+      activeTabId: id,
+      focusedGroup: group,
+      activeByGroup: { ...layout.activeByGroup, [group]: id }
+    }
+    set({
+      ...state,
+      contextLayouts: { ...state.contextLayouts, [key]: updated }
+    })
+    return
+  }
+  const group = layout?.groupOf[id] ?? groupOfTab(id)
   set({
     ...state,
     activeTabId: id,
@@ -395,6 +524,23 @@ export function focusGroup(group: string): void {
 
 /** Append + activate a new tab in the focused group. */
 function openTab(tab: Tab): void {
+  const key = contextKeyOfTab(tab)
+  const target = layoutForTab(tab)
+  if (key && target && key !== state.contextKey) {
+    const group = target.focusedGroup
+    const updated: ContextLayoutState = {
+      ...target,
+      activeTabId: tab.id,
+      groupOf: { ...target.groupOf, [tab.id]: group },
+      activeByGroup: { ...target.activeByGroup, [group]: tab.id }
+    }
+    set({
+      ...state,
+      tabs: [...state.tabs, tab],
+      contextLayouts: { ...state.contextLayouts, [key]: updated }
+    })
+    return
+  }
   set({
     ...state,
     tabs: [...state.tabs, tab],
@@ -428,11 +574,13 @@ export function moveTab(id: string, opts: { toGroup?: string; beforeId?: string 
   // active one, fall back to that group's last remaining tab
   const source = groupOfTab(id)
   if (source !== group && state.activeByGroup[source] === id) {
-    const remaining = tabs.filter((t) => (groupOf[t.id] ?? MAIN_GROUP) === source)
+    const remaining = tabsInActiveContext(tabs).filter(
+      (candidate) => (groupOf[candidate.id] ?? MAIN_GROUP) === source
+    )
     activeByGroup[source] = remaining[remaining.length - 1]?.id
   }
 
-  const { grid, groups } = pruned(state.grid, tabs, groupOf)
+  const { grid, groups } = pruned(state.grid, tabsInActiveContext(tabs), groupOf)
   set({
     ...state,
     tabs,
@@ -648,47 +796,24 @@ export function closeTabs(ids: string[], options: { forceDirty?: boolean } = {})
   }
 
   const tabs = state.tabs.filter((tab) => !removedIds.has(tab.id))
-  const groupOf = { ...state.groupOf }
-  for (const id of removedIds) delete groupOf[id]
-
-  const activeByGroup = { ...state.activeByGroup }
-  for (const group of gridLeaves(state.grid)) {
-    const activeId = activeByGroup[group]
-    if (!activeId || !removedIds.has(activeId)) continue
-    const removedActive = removed.find((tab) => tab.id === activeId)
-    const inGroup = [...tabs]
-      .reverse()
-      .filter((tab) => (groupOf[tab.id] ?? MAIN_GROUP) === group)
-    const workspaceId =
-      removedActive && 'workspaceId' in removedActive ? removedActive.workspaceId : undefined
-    const sibling =
-      inGroup.find(
-        (tab) =>
-          removedActive &&
-          'workspaceId' in tab &&
-          tab.workspaceId === workspaceId &&
-          taskOf(tab) === taskOf(removedActive)
-      ) ?? inGroup[0]
-    activeByGroup[group] = sibling?.id
+  const contextLayouts: Record<string, ContextLayoutState> = {}
+  for (const [key, layout] of Object.entries(state.contextLayouts)) {
+    contextLayouts[key] = withoutTabs(layout, tabs, removedIds)
   }
-
-  const { grid, groups } = pruned(state.grid, tabs, groupOf)
-  const focusedGroup = groups.has(state.focusedGroup)
-    ? state.focusedGroup
-    : gridLeaves(grid)[0]
+  const current = activeContextSnapshot(state)
+  const active = current ? withoutTabs(current, tabs, removedIds) : undefined
+  if (active) contextLayouts[active.key] = active
 
   set({
     ...state,
     tabs,
-    grid,
-    groupOf,
-    activeByGroup,
-    focusedGroup,
-    maximizedGroup:
-      state.maximizedGroup && groups.has(state.maximizedGroup) ? state.maximizedGroup : undefined,
-    activeTabId: removedIds.has(state.activeTabId)
-      ? (activeByGroup[focusedGroup] ?? 'overview')
-      : state.activeTabId
+    contextLayouts,
+    grid: active?.grid ?? state.grid,
+    groupOf: active?.groupOf ?? state.groupOf,
+    activeByGroup: active?.activeByGroup ?? state.activeByGroup,
+    focusedGroup: active?.focusedGroup ?? state.focusedGroup,
+    maximizedGroup: active?.maximizedGroup,
+    activeTabId: active?.activeTabId ?? state.activeTabId
   })
 }
 
