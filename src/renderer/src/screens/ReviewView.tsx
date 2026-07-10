@@ -1,7 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { ArrowLeft, GitBranch } from 'lucide-react'
 import type { TaskRecord, WorkspaceRoot } from '@shared/types'
 import { isGeneratedPath } from '@shared/generated'
-import { cn } from '@/lib/utils'
+import { cn, plural } from '@/lib/utils'
 import { BranchPicker } from '@/components/BranchPicker'
 import { openGitPanel } from '../uiStore'
 
@@ -93,9 +94,11 @@ export function ReviewView({
           className="rounded-md border border-border px-3 py-1 text-xs hover:bg-accent"
           onClick={onClose}
         >
-          ← Back
+          <span className="inline-flex items-center gap-1">
+            <ArrowLeft size={12} /> Back
+          </span>
         </button>
-        <h2 className="text-sm font-semibold">Review — {task.title}</h2>
+        <h2 className="text-[15px] font-semibold">Review — {task.title}</h2>
         <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
           <input
             type="checkbox"
@@ -133,9 +136,9 @@ export function ReviewView({
               return (
               <div key={repo.repoId} className="mb-4">
                 <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
-                  {repo.repoName}
+                  <span className="whitespace-nowrap">{repo.repoName}</span>
                   <span className="font-normal normal-case text-muted-foreground">
-                    {repo.files.length} file(s) · +
+                    {plural(repo.files.length, 'file')} · +
                     {repo.files.reduce((n, f) => n + f.additions, 0)} −
                     {repo.files.reduce((n, f) => n + f.deletions, 0)}
                   </span>
@@ -153,7 +156,7 @@ export function ReviewView({
                       })
                     }}
                   >
-                    ⎇
+                    <GitBranch size={11} />
                   </button>
                   <button
                     className={cn(

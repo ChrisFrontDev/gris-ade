@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { FileText, Globe, SquareTerminal } from 'lucide-react'
 import type { WorkspaceRoot } from '@shared/types'
 import { repoColor } from '@/lib/repoHue'
 import { useAppState } from '../store'
 import { openBrowserTab, openFileTab, openTerminalTab } from '../uiStore'
+import { AgentLogo } from './AgentLogo'
 import { normalizeUrl } from './BrowserTab'
+import { Chip } from './Chip'
 
 interface FileHit {
   name: string
@@ -86,11 +89,13 @@ export function CommandMenu({
   const item =
     'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] hover:bg-accent'
   const kbd = 'ml-auto font-mono text-[10px] text-muted-foreground/70'
+  const section =
+    'mx-2.5 mb-0.5 mt-2 text-[9px] font-medium uppercase tracking-wider text-muted-foreground/60 first:mt-0.5'
 
   return (
-    <div className="fixed inset-0 z-50" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/40" onClick={onClose}>
       <div
-        className="absolute left-1/2 top-14 w-[440px] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-panel shadow-2xl"
+        className="absolute left-1/2 top-14 w-[440px] -translate-x-1/2 overflow-hidden rounded-xl border border-white/10 bg-panel shadow-2xl ring-1 ring-black/40"
         onClick={(e) => e.stopPropagation()}
       >
         <input
@@ -123,7 +128,7 @@ export function CommandMenu({
                 onClose()
               }}
             >
-              <span className="font-mono text-muted-foreground">⊕</span>
+              <Globe size={13} className="shrink-0 text-muted-foreground" />
               Open <span className="truncate font-mono text-xs">{normalizeUrl(query)}</span>
               <span className={kbd}>↵</span>
             </button>
@@ -138,7 +143,7 @@ export function CommandMenu({
                 onClose()
               }}
             >
-              <span className="font-mono text-muted-foreground">▤</span>
+              <FileText size={13} className="shrink-0 text-muted-foreground" />
               <span className="shrink-0">{file.name}</span>
               <span className="truncate font-mono text-[11px] text-muted-foreground">
                 {file.relPath}
@@ -149,8 +154,9 @@ export function CommandMenu({
 
           {query.length < 2 && (
             <>
+              <p className={section}>Actions</p>
               <button className={item} onClick={() => void newTerminal()}>
-                <span className="font-mono text-muted-foreground">⌨</span>
+                <SquareTerminal size={13} className="shrink-0 text-muted-foreground" />
                 New Terminal
                 <span className={kbd}>⌘T</span>
               </button>
@@ -161,14 +167,12 @@ export function CommandMenu({
                   onClose()
                 }}
               >
-                <span className="font-mono text-muted-foreground">◍</span>
+                <Globe size={13} className="shrink-0 text-muted-foreground" />
                 New Browser Tab
                 <span className={kbd}>⌘⇧B</span>
               </button>
 
-              {workspace.repos.length > 0 && (
-                <div className="mx-2.5 my-1.5 border-t border-border" />
-              )}
+              {workspace.repos.length > 0 && <p className={section}>Repo terminals</p>}
               {workspace.repos.map((repo) => (
                 <button
                   key={repo.id}
@@ -183,9 +187,7 @@ export function CommandMenu({
                 </button>
               ))}
 
-              {agentTargets.length > 0 && (
-                <div className="mx-2.5 my-1.5 border-t border-border" />
-              )}
+              {agentTargets.length > 0 && <p className={section}>Agents</p>}
               {agentTargets.flatMap((worktree) => {
                 const repo = workspace.repos.find((r) => r.id === worktree.repoId)
                 return (['claude', 'codex'] as const).map((agent) => (
@@ -194,15 +196,15 @@ export function CommandMenu({
                     className={item}
                     onClick={() => void spawnAgent(agent, worktree.repoId)}
                   >
-                    <span className="font-mono text-amber-500/90">✳</span>
+                    <AgentLogo agent={agent} />
                     {agent === 'claude' ? 'Claude' : 'Codex'}
                     {agent === 'codex' && (
-                      <span
-                        className="rounded bg-amber-500/15 px-1 text-[9px] uppercase text-amber-400"
+                      <Chip
+                        variant="pending"
                         title="codex enforcement is advisory: cwd + your own AGENTS.md (if any) + audited shim"
                       >
                         advisory
-                      </span>
+                      </Chip>
                     )}
                     <span className="truncate font-mono text-[11px] text-muted-foreground">
                       {repo?.name} · {worktree.branch}
@@ -216,9 +218,7 @@ export function CommandMenu({
                 </p>
               )}
 
-              {(state?.openTargets.length ?? 0) > 0 && (
-                <div className="mx-2.5 my-1.5 border-t border-border" />
-              )}
+              {(state?.openTargets.length ?? 0) > 0 && <p className={section}>Open in</p>}
               {openError && (
                 <p className="mx-2.5 mb-1 rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive">
                   {openError}

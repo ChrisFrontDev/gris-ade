@@ -1,9 +1,12 @@
 import { useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import type { PendingRemoteOp, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { useAppState } from '../store'
 import { openGitPanel, openReviewTab, openTerminalTab } from '../uiStore'
+import { AgentLogo } from './AgentLogo'
 import { BranchPicker } from './BranchPicker'
+import { Chip } from './Chip'
 import { CleanupDialog } from './CleanupDialog'
 import { OpenInMenu } from './OpenInMenu'
 
@@ -103,7 +106,7 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
         <div key={task.id} className="rounded-lg border border-border p-4">
           <div className="mb-2 flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-semibold">{task.title}</h3>
+              <h3 className="text-[15px] font-semibold">{task.title}</h3>
               <p className="font-mono text-xs text-muted-foreground">
                 {workspace.worktreesDir}/{task.slug}/ · effective root:{' '}
                 {task.effectiveRootPath === workspace.path ? 'workspace root' : 'root task worktree'}
@@ -238,7 +241,9 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                           })
                         }
                       >
-                        open ▾
+                        <span className="inline-flex items-center gap-0.5">
+                          open <ChevronDown size={10} />
+                        </span>
                       </button>
                       <button
                         className="hidden shrink-0 rounded border border-border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
@@ -258,9 +263,15 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                       </button>
                     </>
                   )}
-                  <span className="rounded bg-accent px-1 py-0.5 text-[10px] uppercase text-accent-foreground">
+                  <Chip
+                    title={
+                      worktree.origin === 'created'
+                        ? 'worktree created for this task'
+                        : 'existing checkout attached to this task'
+                    }
+                  >
                     {worktree.origin}
-                  </span>
+                  </Chip>
                   {worktree.setupState === 'ready' &&
                     (['claude', 'codex'] as const).map((agent) => (
                       <button
@@ -292,8 +303,10 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                             )
                         }}
                       >
-                        ▶ {agent}
-                        {agent === 'codex' && <span className="ml-1 text-amber-400/90">adv</span>}
+                        <span className="inline-flex items-center gap-1">
+                          <AgentLogo agent={agent} size={10} /> {agent}
+                          {agent === 'codex' && <span className="ml-0.5 text-amber-400/90">adv</span>}
+                        </span>
                       </button>
                     ))}
                   {worktree.setupState === 'failed' && (

@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
+import { GripVertical, Sparkles } from 'lucide-react'
 import type { AppState, BoardColumn, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { deriveColumn, displayColumn } from '@shared/board'
-import { cn } from '@/lib/utils'
+import { cn, plural } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { activateTab, openReviewTab } from '../uiStore'
+import { Chip } from '../components/Chip'
 
 const GIT_REFRESH_MS = 10_000
 const DONE_CAP = 15
 
-const COLUMNS: Array<{ key: BoardColumn; label: string }> = [
-  { key: 'backlog', label: 'Backlog' },
-  { key: 'in-progress', label: 'In progress' },
-  { key: 'in-review', label: 'In review' },
-  { key: 'done', label: 'Done' }
+const COLUMNS: Array<{ key: BoardColumn; label: string; emptyHint: string }> = [
+  { key: 'backlog', label: 'Backlog', emptyHint: 'no queued tasks' },
+  { key: 'in-progress', label: 'In progress', emptyHint: 'nothing in flight' },
+  { key: 'in-review', label: 'In review', emptyHint: 'nothing waiting on review' },
+  { key: 'done', label: 'Done', emptyHint: 'nothing finished yet' }
 ]
 
 interface Card {
@@ -88,24 +90,22 @@ export function KanbanView({ state }: { state: AppState }): React.JSX.Element {
   }
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto flex h-full max-w-6xl flex-col">
       <div className="mb-4 flex items-baseline gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-          Board
-        </h2>
+        <h2 className="text-[15px] font-semibold">Board</h2>
         <span className="text-xs text-muted-foreground">
           columns derive from live state — drag to pin; a pin releases when the state moves on
         </span>
       </div>
 
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid min-h-0 flex-1 grid-cols-4 gap-3">
         {COLUMNS.map((col) => {
           const colCards = cards.filter((c) => c.column === col.key)
           return (
             <div
               key={col.key}
               className={cn(
-                'flex min-h-64 flex-col rounded-lg border border-border p-2',
+                'flex min-h-64 flex-col overflow-y-auto rounded-lg border border-border bg-panel/40 p-2',
                 dragOver === col.key && 'border-primary/60 bg-accent/40'
               )}
               onDragOver={(e) => {
@@ -115,13 +115,19 @@ export function KanbanView({ state }: { state: AppState }): React.JSX.Element {
               onDragLeave={() => setDragOver((prev) => (prev === col.key ? null : prev))}
               onDrop={(e) => void drop(e, col.key)}
             >
-              <h3 className="mb-2 px-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                {col.label} <span className="font-mono">{colCards.length}</span>
+              <h3 className="mb-2 flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                {col.label}
+                <Chip>{colCards.length}</Chip>
               </h3>
               <div className="flex flex-col gap-2">
                 {colCards.map((card) => (
                   <BoardCard key={card.task.id} card={card} />
                 ))}
+                {colCards.length === 0 && (
+                  <p className="rounded-md border border-dashed border-border/60 px-2 py-4 text-center text-[11px] text-muted-foreground/60">
+                    {col.emptyHint}
+                  </p>
+                )}
               </div>
             </div>
           )
@@ -137,8 +143,8 @@ function BoardCard({ card }: { card: Card }): React.JSX.Element {
   return (
     <div
       className={cn(
-        'rounded-md border border-border bg-panel/60 p-2',
-        draggable && 'cursor-grab active:cursor-grabbing'
+        'group rounded-md border border-border bg-panel p-2 shadow-sm transition-[border-color,box-shadow]',
+        draggable && 'cursor-grab hover:border-primary/30 hover:shadow-md active:cursor-grabbing'
       )}
       draggable={draggable}
       onDragStart={(e) => {
@@ -151,13 +157,19 @@ function BoardCard({ card }: { card: Card }): React.JSX.Element {
       }}
     >
       <div className="flex items-center gap-1.5">
+        {draggable && (
+          <GripVertical
+            size={11}
+            className="-ml-0.5 shrink-0 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground/60"
+          />
+        )}
         <span className="truncate text-xs font-medium">{task.title}</span>
         {card.runningAgents > 0 && (
           <span
-            className="shrink-0 font-mono text-[10px] text-amber-400"
-            title={`${card.runningAgents} agent(s) running`}
+            className="flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-amber-400"
+            title={`${plural(card.runningAgents, 'agent')} running`}
           >
-            ✳ {card.runningAgents}
+            <Sparkles size={10} /> {card.runningAgents}
           </span>
         )}
         {card.pinned && (
@@ -205,7 +217,7 @@ function BoardCard({ card }: { card: Card }): React.JSX.Element {
         {task.status === 'active' && (
           <span className="ml-auto flex gap-1">
             <button
-              className="rounded border border-border px-1 py-px text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
               title="Make this the working context"
               onClick={() => {
                 void window.gris
@@ -216,7 +228,7 @@ function BoardCard({ card }: { card: Card }): React.JSX.Element {
               select
             </button>
             <button
-              className="rounded border border-border px-1 py-px text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
               title="Review this task's diffs"
               onClick={() => {
                 void window.gris
@@ -228,11 +240,7 @@ function BoardCard({ card }: { card: Card }): React.JSX.Element {
             </button>
           </span>
         )}
-        {task.status !== 'active' && (
-          <span className="ml-auto rounded bg-accent px-1 py-px text-[9px] uppercase text-muted-foreground">
-            {task.status}
-          </span>
-        )}
+        {task.status !== 'active' && <Chip className="ml-auto">{task.status}</Chip>}
       </div>
     </div>
   )

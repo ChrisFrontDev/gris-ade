@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, RefreshCw } from 'lucide-react'
 import { setBrowserLabel } from '../uiStore'
 
 type WebviewElement = HTMLElement & {
@@ -77,19 +78,19 @@ export function BrowserTab({ tabId, initialUrl }: { tabId: string; initialUrl: s
           className="rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={() => webviewRef.current?.canGoBack() && webviewRef.current.goBack()}
         >
-          ←
+          <ArrowLeft size={13} />
         </button>
         <button
           className="rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={() => webviewRef.current?.canGoForward() && webviewRef.current.goForward()}
         >
-          →
+          <ArrowRight size={13} />
         </button>
         <button
           className="rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={() => webviewRef.current?.reload()}
         >
-          {loading ? '…' : '↻'}
+          <RefreshCw size={13} className={loading ? 'animate-spin' : undefined} />
         </button>
         <input
           className="min-w-0 flex-1 rounded-md border border-input bg-background/60 px-2.5 py-1 font-mono text-xs"

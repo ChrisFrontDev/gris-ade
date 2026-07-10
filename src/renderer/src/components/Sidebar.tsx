@@ -1,4 +1,14 @@
 import { useState } from 'react'
+import {
+  Ellipsis,
+  FolderPlus,
+  LocateFixed,
+  Plus,
+  Radar,
+  RefreshCw,
+  Settings2,
+  SquareKanban
+} from 'lucide-react'
 import type { AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
@@ -10,6 +20,8 @@ import {
   openReviewTab,
   openTerminalTab
 } from '../uiStore'
+import { AgentLogo } from './AgentLogo'
+import { Chip } from './Chip'
 import { OpenInMenu } from './OpenInMenu'
 
 /**
@@ -57,7 +69,7 @@ function WorkspaceMenu({
             onClose()
           }}
         >
-          + New task…
+          <Plus size={12} className="shrink-0" /> New task…
         </button>
         <button
           className={row}
@@ -66,7 +78,8 @@ function WorkspaceMenu({
             onClose()
           }}
         >
-          ⚙ Workspace settings <span className="text-muted-foreground">(overview)</span>
+          <Settings2 size={12} className="shrink-0" /> Workspace settings{' '}
+          <span className="text-muted-foreground">(overview)</span>
         </button>
         <button
           className={row}
@@ -75,7 +88,7 @@ function WorkspaceMenu({
             onClose()
           }}
         >
-          ↻ Refresh repos & detection
+          <RefreshCw size={12} className="shrink-0" /> Refresh repos & detection
         </button>
         <button
           className={row}
@@ -84,7 +97,7 @@ function WorkspaceMenu({
             onClose()
           }}
         >
-          ⌖ Reveal in Finder
+          <LocateFixed size={12} className="shrink-0" /> Reveal in Finder
         </button>
         <div className="my-1 border-t border-border" />
         <button
@@ -155,32 +168,32 @@ export function Sidebar({
           </span>
           <div className="flex items-center gap-1">
             <button
-              className="rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
               title="Mission control — everything happening across workspaces (⌘⇧M)"
               onClick={openMissionControl}
             >
-              ◎
+              <Radar size={14} />
             </button>
             <button
-              className="rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
               title="Kanban board — tasks across workspaces (⌘⇧K)"
               onClick={openKanban}
             >
-              ▦
+              <SquareKanban size={14} />
             </button>
             <button
-              className="rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="flex items-center gap-0.5 rounded px-1 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
               title="New task with linked worktrees (active workspace)"
               onClick={onNewTask}
             >
-              + task
+              <Plus size={12} /> task
             </button>
             <button
-              className="rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
               title="Add workspace…"
               onClick={() => void window.gris.invoke('workspace:pickAndAdd', undefined)}
             >
-              ⊕
+              <FolderPlus size={14} />
             </button>
           </div>
         </div>
@@ -631,7 +644,9 @@ function TaskNode({
                   void onSpawnAgent(task.id, undefined, undefined, agent)
                 }}
               >
-                ▶ {agent}
+                <span className="inline-flex items-center gap-1">
+                  <AgentLogo agent={agent} size={9} /> {agent}
+                </span>
               </button>
             ))}
           <button
@@ -727,7 +742,9 @@ function TaskNode({
                           void onSpawnAgent(task.id, worktree.repoId, repoName, agent)
                         }}
                       >
-                        ▶ {agent}
+                        <span className="inline-flex items-center gap-1">
+                          <AgentLogo agent={agent} size={9} /> {agent}
+                        </span>
                       </button>
                     ))}
                   {ready && (
@@ -742,19 +759,20 @@ function TaskNode({
                         })
                       }}
                     >
-                      ⋯
+                      <Ellipsis size={12} />
                     </button>
                   )}
-                  <span
-                    className={cn(
-                      'rounded px-1 py-px font-mono text-[9px] uppercase',
-                      worktree.setupState === 'ready' && 'bg-emerald-500/15 text-emerald-400',
-                      worktree.setupState === 'failed' && 'bg-destructive/20 text-destructive',
-                      worktree.setupState === 'pending' && 'bg-amber-500/15 text-amber-400'
-                    )}
+                  <Chip
+                    variant={
+                      worktree.setupState === 'ready'
+                        ? 'ok'
+                        : worktree.setupState === 'failed'
+                          ? 'danger'
+                          : 'pending'
+                    }
                   >
                     {worktree.origin === 'attached' ? 'attached' : worktree.setupState}
-                  </span>
+                  </Chip>
                 </span>
               </div>
             )

@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import type { AppState, RepoRole, RepositoryRecord, WorkspaceRoot } from '@shared/types'
-import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
+import { Chip } from './Chip'
 import { CommandProfileEditor } from './CommandProfileEditor'
 import { OpenInMenu } from './OpenInMenu'
 
@@ -76,11 +77,7 @@ export function RepoTable({
                       style={{ background: repoColor(repo.name) }}
                     />
                     {repo.name}
-                    {isRoot && (
-                      <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] uppercase text-accent-foreground">
-                        root
-                      </span>
-                    )}
+                    {isRoot && <Chip title="commands with the 'root' target run here">root</Chip>}
                   </span>
                 </td>
                 <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{repo.relPath}</td>
@@ -88,7 +85,11 @@ export function RepoTable({
                   className="max-w-[220px] truncate px-3 py-2 font-mono text-xs text-muted-foreground"
                   title={repo.remoteUrl}
                 >
-                  {repo.remoteUrl ?? '—'}
+                  {repo.remoteUrl ?? (
+                    <span className="text-muted-foreground/40" title="no remote configured">
+                      no remote
+                    </span>
+                  )}
                 </td>
                 <td className="px-3 py-2">
                   <select
@@ -110,15 +111,24 @@ export function RepoTable({
                   </select>
                 </td>
                 <td className="px-3 py-2 text-xs text-muted-foreground">
-                  {activeTask ? (activeTask.repoScopes[repo.id] ?? '—') : '—'}
+                  {(activeTask && activeTask.repoScopes[repo.id]) ?? (
+                    <span className="text-muted-foreground/40">—</span>
+                  )}
                 </td>
                 <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
                   {(() => {
                     const worktree = activeTask?.worktrees.find((wt) => wt.repoId === repo.id)
-                    if (!worktree) return '—'
-                    return worktree.setupState === 'failed'
-                      ? 'setup failed'
-                      : `${workspace.worktreesDir}/${activeTask!.slug}/${repo.name}`
+                    if (!worktree)
+                      return (
+                        <span className="text-muted-foreground/40" title="no worktree for the active task">
+                          —
+                        </span>
+                      )
+                    return worktree.setupState === 'failed' ? (
+                      <span className="text-destructive">setup failed</span>
+                    ) : (
+                      `${workspace.worktreesDir}/${activeTask!.slug}/${repo.name}`
+                    )
                   })()}
                 </td>
                 <td className="px-3 py-2 font-mono text-xs">
@@ -127,40 +137,33 @@ export function RepoTable({
                       (wt) => wt.repoId === repo.id && wt.setupState === 'ready'
                     )
                     if (worktree) return worktree.branch
-                    return status ? (status.detached ? 'detached HEAD' : (status.branch ?? '—')) : '…'
+                    if (!status) return <span className="text-muted-foreground/40">loading…</span>
+                    return status.detached ? 'detached HEAD' : (status.branch ?? '—')
                   })()}
                 </td>
                 <td className="px-3 py-2">
                   {status ? (
-                    <span
-                      className={cn(
-                        'rounded px-1.5 py-0.5 text-xs',
-                        status.dirty
-                          ? 'bg-destructive/20 text-destructive'
-                          : 'bg-emerald-500/15 text-emerald-500'
-                      )}
+                    <Chip
+                      variant={status.dirty ? 'danger' : 'ok'}
                       title={`staged ${status.staged.length} · unstaged ${status.unstaged.length} · untracked ${status.untracked.length}`}
                     >
                       {status.dirty ? 'dirty' : 'clean'}
-                    </span>
+                    </Chip>
                   ) : (
-                    '…'
+                    <span className="text-xs text-muted-foreground/40">loading…</span>
                   )}
                 </td>
                 <td className="px-3 py-2">
                   {(() => {
                     const outcome = state.testStatus[repo.id] ?? 'not-run'
                     return (
-                      <span
-                        className={cn(
-                          'rounded px-1.5 py-0.5 text-xs',
-                          outcome === 'passed' && 'bg-emerald-500/15 text-emerald-500',
-                          outcome === 'failed' && 'bg-destructive/20 text-destructive',
-                          outcome === 'not-run' && 'text-muted-foreground'
-                        )}
+                      <Chip
+                        variant={
+                          outcome === 'passed' ? 'ok' : outcome === 'failed' ? 'danger' : 'neutral'
+                        }
                       >
-                        {outcome}
-                      </span>
+                        {outcome === 'not-run' ? 'not run' : outcome}
+                      </Chip>
                     )
                   })()}
                 </td>
@@ -176,7 +179,9 @@ export function RepoTable({
                         })
                       }
                     >
-                      open ▾
+                      <span className="inline-flex items-center gap-0.5">
+                        open <ChevronDown size={10} />
+                      </span>
                     </button>
                     <button
                       className="text-xs text-muted-foreground hover:text-foreground"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { House, RefreshCw } from 'lucide-react'
 import type { TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
@@ -181,7 +182,13 @@ export function FilePanel({
             }
             onClick={() => setPinWorkspaceRoot((v) => !v)}
           >
-            {taskScoped ? `⌂ ${task?.slug}` : workspace.name}
+            {taskScoped ? (
+              <span className="inline-flex items-center gap-1">
+                <House size={11} /> {task?.slug}
+              </span>
+            ) : (
+              workspace.name
+            )}
           </button>
         ) : (
           <span className="truncate font-mono text-xs text-muted-foreground">{workspace.name}</span>
@@ -199,7 +206,7 @@ export function FilePanel({
             for (const path of roots) void load(path)
           }}
         >
-          ↻
+          <RefreshCw size={12} />
         </button>
       </div>
       <div className="shrink-0 p-2">

@@ -27,7 +27,10 @@ export default function MonacoDiff({
       theme: 'gris-dark',
       hideUnchangedRegions: { enabled: true },
       minimap: { enabled: false },
-      scrollBeyondLastLine: false
+      scrollBeyondLastLine: false,
+      renderMarginRevertIcon: false,
+      fontSize: 12,
+      fontFamily: "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace"
     })
     editor.setModel({ original, modified })
     return () => {

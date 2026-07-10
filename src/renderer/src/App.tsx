@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { Maximize2, Minimize2, SquareSplitHorizontal, SquareSplitVertical } from 'lucide-react'
 import { PUSH } from '@shared/ipc'
 import type { WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
@@ -194,7 +195,7 @@ function TabStrip({
                 title="Split right — move this tab into a new pane beside this one"
                 onClick={() => splitGroup(group, 'row')}
               >
-                ◫
+                <SquareSplitHorizontal size={14} />
               </button>
               <button
                 className="rounded-md px-1.5 py-1 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -202,7 +203,7 @@ function TabStrip({
                 title="Split down — move this tab into a new pane below this one"
                 onClick={() => splitGroup(group, 'column')}
               >
-                ⬓
+                <SquareSplitVertical size={14} />
               </button>
             </>
           )}
@@ -220,7 +221,7 @@ function TabStrip({
               }
               onClick={() => toggleMaximizedGroup(group)}
             >
-              {isMaximized ? '⤡' : '⤢'}
+              {isMaximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
             </button>
           )}
         </span>
@@ -434,7 +435,7 @@ export default function App(): React.JSX.Element {
       <div
         className={cn(
           'flex min-h-0 min-w-0 flex-1 flex-col',
-          multiPane && !ui.maximizedGroup && g === ui.focusedGroup && 'ring-1 ring-inset ring-border'
+          multiPane && !ui.maximizedGroup && g === ui.focusedGroup && 'ring-1 ring-inset ring-primary/35'
         )}
         onMouseDownCapture={() => focusGroup(g)}
       >

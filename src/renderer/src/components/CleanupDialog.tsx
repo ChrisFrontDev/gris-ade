@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { CleanupDecision, CleanupPlanEntry, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
+import { Chip } from './Chip'
 
 const ACTION_LABEL: Record<CleanupDecision, string> = {
   delete: 'delete worktree',
@@ -87,20 +88,11 @@ export function CleanupDialog({
                         <span className="ml-2 font-mono text-xs text-muted-foreground">
                           {entry.branch}
                         </span>
-                        <span
-                          className={cn(
-                            'ml-2 rounded px-1.5 py-0.5 text-[10px] uppercase',
-                            entry.origin === 'attached'
-                              ? 'bg-sky-500/15 text-sky-500'
-                              : 'bg-accent text-accent-foreground'
-                          )}
-                        >
-                          {entry.origin}
-                        </span>
+                        <Chip className="ml-2">{entry.origin}</Chip>
                         {entry.dirty && (
-                          <span className="ml-2 rounded bg-destructive/20 px-1.5 py-0.5 text-[10px] uppercase text-destructive">
+                          <Chip variant="danger" className="ml-2">
                             dirty
-                          </span>
+                          </Chip>
                         )}
                       </p>
                       <p className="truncate font-mono text-xs text-muted-foreground">{entry.path}</p>

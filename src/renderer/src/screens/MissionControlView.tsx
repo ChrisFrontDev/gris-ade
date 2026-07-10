@@ -6,11 +6,16 @@ import type {
   PendingRemoteOp,
   WorkspaceRoot
 } from '@shared/types'
-import { cn } from '@/lib/utils'
+import { cn, plural } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { activateTab, openGitPanel, openReviewTab, openTranscriptTab, useUi } from '../uiStore'
+import { AgentLogo } from '../components/AgentLogo'
+import { Chip } from '../components/Chip'
 
 const GIT_REFRESH_MS = 10_000
+
+/** short form of an id whose owning record no longer exists */
+const shortId = (id: string): string => `#${id.slice(0, 8)}`
 
 /** One row of the needs-attention feed. */
 export interface AttentionItem {
@@ -120,12 +125,10 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex items-baseline gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-          Mission control
-        </h2>
+        <h2 className="text-[15px] font-semibold">Mission control</h2>
         <span className="text-xs text-muted-foreground">
-          {state.workspaces.length} workspace(s) · {activeTasks.length} active task(s) ·{' '}
-          {running.length} agent(s) running
+          {plural(state.workspaces.length, 'workspace')} ·{' '}
+          {plural(activeTasks.length, 'active task')} · {plural(running.length, 'agent')} running
         </span>
       </div>
 
@@ -148,9 +151,7 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
                   key={op.ts + op.command}
                   className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs"
                 >
-                  <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium uppercase text-amber-400">
-                    approval
-                  </span>
+                  <Chip variant="pending">approval</Chip>
                   <span className="truncate font-mono">{op.command}</span>
                   <span className="truncate text-muted-foreground">
                     {ws?.name ?? '?'} · {task?.slug ?? op.taskId}
@@ -170,18 +171,19 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
                 key={item.key}
                 className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs"
               >
-                <span
-                  className={cn(
-                    'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase',
-                    item.kind === 'conflicts' || item.kind === 'setup-failed' || item.kind === 'agent-failed'
-                      ? 'bg-destructive/15 text-destructive'
+                <Chip
+                  variant={
+                    item.kind === 'conflicts' ||
+                    item.kind === 'setup-failed' ||
+                    item.kind === 'agent-failed'
+                      ? 'danger'
                       : item.kind === 'tests-failed' || item.kind === 'violation'
-                        ? 'bg-amber-500/20 text-amber-400'
-                        : 'bg-accent text-muted-foreground'
-                  )}
+                        ? 'pending'
+                        : 'neutral'
+                  }
                 >
                   {item.kind.replace('-', ' ')}
-                </span>
+                </Chip>
                 <span className="truncate">{item.title}</span>
                 {item.detail && (
                   <span className="truncate text-muted-foreground" title={item.detail}>
@@ -323,14 +325,14 @@ function collectAttention(state: AppState): AttentionItem[] {
             key: `conflict:${wt.id}`,
             kind: 'conflicts',
             workspaceName: ws.name,
-            title: `${task.slug} · ${repoName}: ${wtStatus.conflicted.length} conflicted file(s)`
+            title: `${task.slug} · ${repoName}: ${plural(wtStatus.conflicted.length, 'conflicted file')}`
           })
         } else if (wtStatus && wtStatus.ahead > 0) {
           items.push({
             key: `unpushed:${wt.id}`,
             kind: 'unpushed',
             workspaceName: ws.name,
-            title: `${task.slug} · ${repoName}: ${wtStatus.ahead} commit(s) not pushed`
+            title: `${task.slug} · ${repoName}: ${plural(wtStatus.ahead, 'commit')} not pushed`
           })
         } else if (wtStatus?.dirty) {
           items.push({
@@ -357,7 +359,7 @@ function collectAttention(state: AppState): AttentionItem[] {
           key: `unpushed:${repo.id}`,
           kind: 'unpushed',
           workspaceName: ws.name,
-          title: `${repo.name}: ${status.ahead} commit(s) not pushed`
+          title: `${repo.name}: ${plural(status.ahead, 'commit')} not pushed`
         })
       }
     }
@@ -365,7 +367,9 @@ function collectAttention(state: AppState): AttentionItem[] {
   for (const session of state.agentSessions) {
     if (session.status === 'exited' && session.exitCode !== 0) {
       const ws = state.workspaces.find((w) => w.id === session.workspaceId)
-      const repoName = ws?.repos.find((r) => r.id === session.repoId)?.name ?? session.repoId
+      const repoName = session.repoId
+        ? (ws?.repos.find((r) => r.id === session.repoId)?.name ?? shortId(session.repoId))
+        : 'root'
       items.push({
         key: `agent:${session.id}`,
         kind: 'agent-failed',
@@ -490,36 +494,73 @@ function SessionRow({
   const ws = state.workspaces.find((w) => w.id === session.workspaceId)
   // no repoId = the agent runs at the task's effective root, not in one repo
   const repoName = session.repoId
-    ? (ws?.repos.find((r) => r.id === session.repoId)?.name ?? session.repoId)
+    ? (ws?.repos.find((r) => r.id === session.repoId)?.name ?? shortId(session.repoId))
     : 'root'
   const task = ws?.tasks.find((t) => t.id === session.taskId)
-  const runtimeMs =
-    (session.endedAt ? new Date(session.endedAt).getTime() : Date.now()) -
-    new Date(session.startedAt).getTime()
-  const minutes = Math.floor(runtimeMs / 60_000)
-  const runtime = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
+  // exited with no endedAt = the app quit before the exit event landed;
+  // a now()-based duration would be fiction, so show none
+  const endMs =
+    session.status === 'running'
+      ? Date.now()
+      : session.endedAt
+        ? new Date(session.endedAt).getTime()
+        : undefined
+  const minutes = endMs === undefined ? undefined : Math.floor((endMs - new Date(session.startedAt).getTime()) / 60_000)
+  const runtime =
+    minutes === undefined
+      ? undefined
+      : minutes >= 60
+        ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+        : `${minutes}m`
+  const interrupted = session.status === 'exited' && session.exitCode === undefined
+  const failed = session.status === 'exited' && session.exitCode !== undefined && session.exitCode !== 0
 
   return (
-    <li className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs">
+    <li className="flex min-h-9 items-center gap-2 rounded-md border border-border px-3 py-2 text-xs">
       <span
         className={cn(
           'inline-block h-2 w-2 shrink-0 rounded-full',
-          session.status === 'running'
-            ? 'bg-emerald-500'
-            : session.exitCode === 0
-              ? 'bg-muted-foreground/50'
-              : 'bg-destructive'
+          session.status === 'running' && 'animate-pulse bg-emerald-500',
+          interrupted && 'bg-amber-500/70',
+          failed && 'bg-destructive',
+          session.status === 'exited' && session.exitCode === 0 && 'bg-muted-foreground/50'
         )}
-        title={session.status === 'running' ? 'running' : `exited ${session.exitCode}`}
+        title={
+          session.status === 'running'
+            ? 'running'
+            : interrupted
+              ? 'interrupted — the app quit before the session ended'
+              : `exited ${session.exitCode}`
+        }
       />
-      <span className="font-mono font-medium">{session.agent}</span>
-      <span className="flex items-center gap-1 truncate text-muted-foreground">
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: repoColor(repoName) }} />
-        {repoName} · {task?.slug ?? session.taskId} · {ws?.name ?? '?'}
+      <span className="flex shrink-0 items-center gap-1.5 font-mono font-medium">
+        <AgentLogo agent={session.agent} size={12} /> {session.agent}
       </span>
-      <span className="text-[10px] text-muted-foreground">
-        {session.status === 'running' ? `running ${runtime}` : `ran ${runtime}`}
-        {session.status === 'exited' && ` · exit ${session.exitCode}`}
+      <span
+        className="flex items-center gap-1 truncate text-muted-foreground"
+        title={`workspace ${session.workspaceId} · task ${session.taskId}`}
+      >
+        {ws ? (
+          <>
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ background: repoColor(repoName) }}
+            />
+            {repoName} · {task?.slug ?? shortId(session.taskId)} · {ws.name}
+          </>
+        ) : (
+          <>removed workspace · {shortId(session.taskId)}</>
+        )}
+      </span>
+      <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
+        {session.status === 'running'
+          ? `running ${runtime}`
+          : interrupted
+            ? 'interrupted'
+            : runtime
+              ? `ran ${runtime}`
+              : 'ended'}
+        {failed && <span className="text-destructive"> · exit {session.exitCode}</span>}
       </span>
       <button
         className="ml-auto shrink-0 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-accent disabled:opacity-40"

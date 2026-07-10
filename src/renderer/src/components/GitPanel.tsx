@@ -1,4 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ChevronDown,
+  Diff,
+  Upload
+} from 'lucide-react'
 import type {
   AppState,
   DiffFileEntry,
@@ -9,10 +17,11 @@ import type {
   SyncResult,
   WorkspaceRoot
 } from '@shared/types'
-import { cn } from '@/lib/utils'
+import { cn, plural } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import { openDiffTab, openTerminalTab, useUi } from '../uiStore'
 import { BranchPicker } from './BranchPicker'
+import { Chip } from './Chip'
 import { PanelSwitch } from './PanelSwitch'
 
 const LOG_PAGE = 30
@@ -170,8 +179,12 @@ export function GitPanel({
           {activeTask ? `task · ${activeTask.slug}` : 'primary checkouts'}
         </span>
         {totals.changed > 0 && (
-          <span className="shrink-0 font-mono text-[10px] text-amber-500" title="changed files across repos">
-            {totals.changed}Δ
+          <span
+            className="flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-amber-500"
+            title={`${plural(totals.changed, 'changed file')} across repos`}
+          >
+            <Diff size={9} />
+            {totals.changed}
           </span>
         )}
         {totals.ahead > 0 && (
@@ -409,10 +422,18 @@ function RepoGroup({
           {status?.detached ? `detached @ ${status.headSha.slice(0, 7)}` : (checkout.branch ?? status?.branch ?? '…')}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
-          {changedCount > 0 && <span className="text-amber-500">{changedCount}Δ</span>}
+          {changedCount > 0 && (
+            <span className="flex items-center gap-0.5 text-amber-500" title={plural(changedCount, 'changed file')}>
+              <Diff size={9} />
+              {changedCount}
+            </span>
+          )}
           {status?.hasUpstream && (status.ahead > 0 || status.behind > 0) && (
-            <span>
-              ↑{status.ahead} ↓{status.behind}
+            <span className="flex items-center" title={`${status.ahead} ahead · ${status.behind} behind upstream`}>
+              <ArrowUp size={9} />
+              {status.ahead}
+              <ArrowDown size={9} className="ml-1" />
+              {status.behind}
             </span>
           )}
           {status?.conflicted.length ? <span className="text-destructive">!</span> : null}
@@ -436,7 +457,11 @@ function RepoGroup({
             {remote !== null && (
               <div className="ml-auto flex items-center gap-1">
                 <SyncButton
-                  label="↓ fetch"
+                  label={
+                    <>
+                      <ArrowDownToLine size={10} /> fetch
+                    </>
+                  }
                   title="git fetch --prune"
                   disabled={busy}
                   onClick={() =>
@@ -446,7 +471,11 @@ function RepoGroup({
                   }
                 />
                 <SyncButton
-                  label="⇣ pull"
+                  label={
+                    <>
+                      <ArrowDown size={10} /> pull
+                    </>
+                  }
                   title={status?.hasUpstream ? 'git pull --ff-only' : 'no upstream to pull from'}
                   disabled={busy || !status?.hasUpstream}
                   onClick={() =>
@@ -456,7 +485,7 @@ function RepoGroup({
                   }
                 />
                 <SyncButton
-                  label="▾"
+                  label={<ChevronDown size={10} />}
                   title="pull from a specific branch (git pull --ff-only <remote> <branch>)"
                   disabled={busy}
                   onClick={(e) => setPullAnchor(e.currentTarget.getBoundingClientRect())}
@@ -480,7 +509,12 @@ function RepoGroup({
                 )}
                 {status?.hasUpstream ? (
                   <SyncButton
-                    label={`⇡ push${status.ahead > 0 ? ` ${status.ahead}` : ''}`}
+                    label={
+                      <>
+                        <ArrowUp size={10} /> push
+                        {status.ahead > 0 ? ` ${status.ahead}` : ''}
+                      </>
+                    }
                     title={status.detached ? 'cannot push a detached HEAD' : 'git push'}
                     disabled={busy || status.detached}
                     onClick={() =>
@@ -491,7 +525,11 @@ function RepoGroup({
                   />
                 ) : (
                   <SyncButton
-                    label="⇡ publish"
+                    label={
+                      <>
+                        <Upload size={10} /> publish
+                      </>
+                    }
                     title="push -u origin <branch>"
                     disabled={busy || !!status?.detached}
                     onClick={() =>
@@ -607,14 +645,14 @@ function SyncButton({
   disabled,
   onClick
 }: {
-  label: string
+  label: React.ReactNode
   title: string
   disabled: boolean
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void
 }): React.JSX.Element {
   return (
     <button
-      className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+      className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
       title={title}
       disabled={disabled}
       onClick={onClick}
@@ -670,11 +708,7 @@ function FileRow({
         {dir && (
           <span className="min-w-0 truncate text-[10px] text-muted-foreground/70">{dir}</span>
         )}
-        {isDir && (
-          <span className="shrink-0 rounded bg-accent px-1 py-px text-[9px] uppercase text-muted-foreground">
-            folder
-          </span>
-        )}
+        {isDir && <Chip>folder</Chip>}
       </button>
       {actions.map((a) => (
         <button
@@ -963,8 +997,14 @@ function BranchesBody({
                 {b.isHead && <span className="mr-1 text-emerald-500">●</span>}
                 {b.name}
                 {(b.ahead || b.behind) && (
-                  <span className="ml-1.5 text-[10px] text-muted-foreground">
-                    ↑{b.ahead ?? 0} ↓{b.behind ?? 0}
+                  <span
+                    className="ml-1.5 inline-flex items-center align-[-1px] text-[10px] text-muted-foreground"
+                    title={`${b.ahead ?? 0} ahead · ${b.behind ?? 0} behind`}
+                  >
+                    <ArrowUp size={9} />
+                    {b.ahead ?? 0}
+                    <ArrowDown size={9} className="ml-1" />
+                    {b.behind ?? 0}
                   </span>
                 )}
                 {elsewhere && (

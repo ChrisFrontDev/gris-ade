@@ -1,5 +1,6 @@
+import { PanelLeft, PanelRight, SquareTerminal, TriangleAlert } from 'lucide-react'
 import type { AppState, WorkspaceRoot } from '@shared/types'
-import { cn } from '@/lib/utils'
+import { cn, plural } from '@/lib/utils'
 import { togglePanel, useUi } from '../uiStore'
 
 /** Dense bottom status bar: workspace · task · tests · terminals. */
@@ -31,7 +32,7 @@ export function StatusBar({
           title="Toggle sidebar (⌘B)"
           onClick={() => togglePanel('left')}
         >
-          ◧
+          <PanelLeft size={13} />
         </button>
         <button
           className={cn(
@@ -41,7 +42,7 @@ export function StatusBar({
           title="Toggle files/git panel (⌘⌥B)"
           onClick={() => togglePanel('right')}
         >
-          ◨
+          <PanelRight size={13} />
         </button>
       </span>
       <span className="truncate" title={workspace.path}>
@@ -63,12 +64,15 @@ export function StatusBar({
             .map((v) => `${v.ts} ${v.command}`)
             .join('\n')}`}
         >
-          ⚠ {state.violations.length} bypass
+          <TriangleAlert size={11} className="mr-0.5 inline-block align-[-1px]" />
+          {state.violations.length} bypass
         </span>
       )}
       {failed > 0 && <span className="text-destructive">{failed} failed</span>}
       {passed > 0 && <span className="text-emerald-400">{passed} passed</span>}
-      <span>⌨ {terminals}</span>
+      <span className="flex items-center gap-1" title={plural(terminals, 'open terminal')}>
+        <SquareTerminal size={12} /> {terminals}
+      </span>
     </footer>
   )
 }
