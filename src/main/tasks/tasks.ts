@@ -13,8 +13,6 @@ import type {
 } from '@shared/types'
 import { deriveColumn } from '@shared/board'
 import { isGeneratedPath } from '@shared/generated'
-import { writeAgentSettings } from '../agents/instructions'
-import { renderClaudeSettings } from '../agents/permissions'
 import { branchExists, deleteBranch, isDetachedHead, resolveRef } from '../git/branches'
 import { runGit } from '../git/exec'
 import { planCleanup, validateCleanupDecisions } from '../git/cleanup'
@@ -164,21 +162,8 @@ export async function createTask(
       draft.activeTaskId = t.id
     }
   })
-  await generateAgentFiles(workspaceId, task.id)
   await refreshGitStatus(workspaceId)
   return task.id
-}
-
-/** Write .claude/settings.json (permission enforcement) into every ready
- *  worktree. NEVER touches CLAUDE.md / AGENTS.md — those are the user's. */
-async function generateAgentFiles(workspaceId: string, taskId: string): Promise<void> {
-  const workspace = mustGetWorkspace(workspaceId)
-  const task = mustGetTask(workspace, taskId)
-  await Promise.allSettled(
-    task.worktrees
-      .filter((wt) => wt.setupState === 'ready')
-      .map((wt) => writeAgentSettings(wt, renderClaudeSettings(workspace, wt)))
-  )
 }
 
 async function executeSpec(
@@ -292,7 +277,6 @@ export async function retryWorktree(
     const t = ws?.tasks.find((x) => x.id === taskId)
     if (ws && t) t.effectiveRootPath = computeEffectiveRoot(ws, t)
   })
-  await generateAgentFiles(workspaceId, taskId)
   await refreshGitStatus(workspaceId)
 }
 

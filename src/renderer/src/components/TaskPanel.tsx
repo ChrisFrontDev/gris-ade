@@ -279,8 +279,8 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                         className="shrink-0 rounded border border-border px-1.5 py-0.5 hover:bg-accent"
                         title={
                           agent === 'claude'
-                            ? 'Start claude in this worktree — permissions bypassed by default; settings deny rules, audit and the git shim still apply'
-                            : 'Start codex in this worktree — enforcement is ADVISORY: codex has no settings.json equivalent; it relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim'
+                            ? 'Start claude in this worktree — permissions bypassed by default; the audited git shim and cwd scoping are the guardrails'
+                            : 'Start codex in this worktree — relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim'
                         }
                         onClick={() => {
                           void window.gris.invoke('task:setActive', {

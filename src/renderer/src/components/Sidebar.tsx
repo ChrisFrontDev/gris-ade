@@ -635,8 +635,8 @@ function TaskNode({
                 className="rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
                 title={
                   (agent === 'claude'
-                    ? 'Start claude at the task root — multi-repo scope, permissions bypassed by default; settings deny rules, audit and the git shim still apply'
-                    : 'Start codex at the task root — enforcement is ADVISORY: codex relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim') +
+                    ? 'Start claude at the task root — multi-repo scope, permissions bypassed by default; the audited git shim and cwd scoping are the guardrails'
+                    : 'Start codex at the task root — relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim') +
                   `\n${task.effectiveRootPath}`
                 }
                 onClick={(e) => {
@@ -734,8 +734,8 @@ function TaskNode({
                         className="hidden rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
                         title={
                           agent === 'claude'
-                            ? 'Start claude in this worktree — permissions bypassed by default; settings deny rules, audit and the git shim still apply'
-                            : 'Start codex in this worktree — enforcement is ADVISORY: codex relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim'
+                            ? 'Start claude in this worktree — permissions bypassed by default; the audited git shim and cwd scoping are the guardrails'
+                            : 'Start codex in this worktree — relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim'
                         }
                         onClick={(e) => {
                           e.stopPropagation()

@@ -9,9 +9,8 @@ export type AgentCli = 'claude' | 'codex'
 /**
  * Launch flags: agents run with permission prompts bypassed by default (the
  * user's explicit choice — agents inside task worktrees shouldn't stall on
- * approvals). gris-ade's own boundaries still hold: settings.json deny
- * rules are enforced in bypass mode, the PATH shim gates remote git, and
- * the cwd scopes the agent to its worktree.
+ * approvals). gris-ade's boundaries are the audited PATH shim (gates remote
+ * git) and the cwd scoping the agent to its worktree.
  */
 const AGENT_ARGS: Record<AgentCli, string[]> = {
   claude: ['--dangerously-skip-permissions'],
@@ -23,8 +22,7 @@ const AGENT_ARGS: Record<AgentCli, string[]> = {
  * with a repoId the agent starts inside exactly one repo's worktree; without
  * one it starts at the task's effective root (the multi-repo scope). The
  * shim PATH audits/gates git either way — enforcement is env-based, not
- * cwd-based. .claude/settings.json was written into each worktree at task
- * creation.
+ * cwd-based.
  */
 export async function spawnAgent(
   workspace: WorkspaceRoot,

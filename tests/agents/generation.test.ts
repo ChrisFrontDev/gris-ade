@@ -2,11 +2,10 @@ import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { getState, replaceState } from '../../src/main/store'
+import { replaceState } from '../../src/main/store'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
 import { addWorkspace, registerRepo } from '../../src/main/workspace/registry'
 import { createTask } from '../../src/main/tasks/tasks'
-import { renderClaudeSettings } from '../../src/main/agents/permissions'
 import { git, makeMonuLikeWorkspace, type MonuLikeFixture } from '../fixtures/makeFixture'
 
 const USER_AGENTS_MD = '# My working agreements\n\n- do not reintroduce hardcoded prices\n'
@@ -49,10 +48,9 @@ describe('agent enforcement file generation', () => {
     expect(await readFile(join(apiWorktree, 'AGENTS.md'), 'utf8')).toBe(USER_AGENTS_MD)
     expect(await readFile(join(apiWorktree, 'CLAUDE.md'), 'utf8')).toBe(USER_CLAUDE_MD)
 
-    // and the worktree is not dirtied by them (only .claude/ is untracked)
+    // task creation writes NO agent files at all — the worktree starts clean
     const status = await git(apiWorktree, 'status', '--porcelain')
-    const lines = status.split('\n').filter(Boolean)
-    expect(lines.every((l) => l.includes('.claude'))).toBe(true)
+    expect(status.split('\n').filter(Boolean)).toEqual([])
   })
 
   it('does not invent instruction files in repos that have none', () => {
@@ -64,22 +62,7 @@ describe('agent enforcement file generation', () => {
     }
   })
 
-  it('still writes .claude/settings.json denying remote git ops and protected paths', async () => {
-    const raw = await readFile(join(apiWorktree, '.claude', 'settings.json'), 'utf8')
-    const settings = JSON.parse(raw) as { permissions: { deny: string[] } }
-    const deny = settings.permissions.deny
-    expect(deny).toContain('Bash(git push*)')
-    expect(deny).toContain('Bash(git rebase*)')
-    expect(deny).toContain('Bash(gh pr create*)')
-    expect(deny.some((d) => d.includes(join(fixture.root, 'projects', 'svc-api')))).toBe(true)
-    // other repos' primary checkouts are edit-denied from this worktree
-    expect(deny.some((d) => d.startsWith('Edit(') && d.includes('svc-web'))).toBe(true)
-  })
-
-  it('renderClaudeSettings produces valid JSON for any workspace shape', () => {
-    const workspace = getState().workspaces.find((w) => w.id === workspaceId)!
-    const task = workspace.tasks[0]
-    const json = renderClaudeSettings(workspace, task.worktrees[0])
-    expect(() => JSON.parse(json)).not.toThrow()
+  it('does not generate .claude/settings.json — enforcement is shim-only', () => {
+    expect(existsSync(join(apiWorktree, '.claude'))).toBe(false)
   })
 })
