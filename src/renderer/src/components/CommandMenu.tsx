@@ -6,7 +6,6 @@ import { useAppState } from '../store'
 import { openBrowserTab, openFileTab, openTerminalTab } from '../uiStore'
 import { AgentLogo } from './AgentLogo'
 import { normalizeUrl } from './BrowserTab'
-import { Chip } from './Chip'
 
 interface FileHit {
   name: string
@@ -198,14 +197,6 @@ export function CommandMenu({
                   >
                     <AgentLogo agent={agent} />
                     {agent === 'claude' ? 'Claude' : 'Codex'}
-                    {agent === 'codex' && (
-                      <Chip
-                        variant="pending"
-                        title="codex enforcement is advisory: cwd + your own AGENTS.md (if any) + audited shim"
-                      >
-                        advisory
-                      </Chip>
-                    )}
                     <span className="truncate font-mono text-[11px] text-muted-foreground">
                       {repo?.name} · {worktree.branch}
                     </span>

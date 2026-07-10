@@ -305,7 +305,6 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                       >
                         <span className="inline-flex items-center gap-1">
                           <AgentLogo agent={agent} size={10} /> {agent}
-                          {agent === 'codex' && <span className="ml-0.5 text-amber-400/90">adv</span>}
                         </span>
                       </button>
                     ))}
