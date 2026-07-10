@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { OpenTarget } from '@shared/types'
 import { useAppState } from '../store'
 
@@ -18,12 +18,18 @@ const SUGGESTIONS: Array<Omit<OpenTarget, 'id'>> = [
 export function OpenInMenu({
   path,
   anchor,
-  onClose
+  onClose,
+  leadingActions,
+  trailingActions
 }: {
   path: string
   /** trigger rect; the popover renders fixed just below it */
   anchor: DOMRect
   onClose: () => void
+  /** Context-specific actions shown before the generic file/app actions. */
+  leadingActions?: ReactNode
+  /** Context-specific actions shown after a divider at the bottom. */
+  trailingActions?: ReactNode
 }): React.JSX.Element {
   const state = useAppState()
   const targets = state?.openTargets ?? []
@@ -57,7 +63,8 @@ export function OpenInMenu({
     (s) => !targets.some((t) => t.appName === s.appName)
   )
   const left = Math.max(8, Math.min(anchor.left, window.innerWidth - 264))
-  const top = Math.min(anchor.bottom + 4, window.innerHeight - 300)
+  const estimatedHeight = leadingActions || trailingActions ? 420 : 300
+  const top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - estimatedHeight))
   const row =
     'flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-accent'
 
@@ -67,10 +74,13 @@ export function OpenInMenu({
       <div
         className="fixed z-50 w-60 rounded-md border border-border bg-panel p-1 shadow-lg"
         style={{ top, left }}
+        role="dialog"
+        aria-label="Open and file actions"
       >
         <p className="truncate px-2 py-1 font-mono text-[9px] text-muted-foreground" title={path}>
           {path}
         </p>
+        {leadingActions}
         <button className={row} onClick={() => {
           void window.gris.invoke('fs:reveal', { path })
           onClose()
@@ -157,6 +167,12 @@ export function OpenInMenu({
         <button className={row} onClick={() => setEditing((e) => !e)}>
           {editing ? 'Done' : 'Edit apps…'}
         </button>
+        {trailingActions && (
+          <>
+            <div className="my-1 border-t border-border" />
+            {trailingActions}
+          </>
+        )}
       </div>
     </>
   )

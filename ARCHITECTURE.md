@@ -1,0 +1,104 @@
+# Gris ADE architecture
+
+## Purpose
+
+Gris ADE is a macOS-focused Electron development environment for running AI coding agents across one or more explicitly registered Git repositories. A task can create or attach a coordinated set of worktrees, launch Claude or Codex in a scoped PTY, review changes per repository, and safely clean up the task.
+
+The architecture prioritizes repository-boundary correctness, explicit destructive actions, and a narrow renderer-to-host trust boundary.
+
+## Runtime layers
+
+### Electron main process
+
+`src/main/index.ts` initializes the single application instance, loads persisted state, registers IPC and Git auditing, starts background usage/pending-operation pollers, creates the window, and flushes PTYs/transcripts/state during shutdown.
+
+The main process owns all privileged effects:
+
+- `workspace/`: workspace config, discovery, registration, ownership, and file access.
+- `tasks/`: task planning/creation/retry, effective-root computation, task metadata, and cleanup.
+- `git/`: command execution, locks, status, diff, worktrees, branches, staging, commit history, and sync.
+- `agents/`: agent spawning, session history, approvals, and blocked-operation observation.
+- `terminal/`: PTY lifecycle and audited Git/`gh` shims.
+- `commands/`: scoped command execution and audit records.
+- `usage/`: Claude/Codex usage polling.
+- `store.ts`: the authoritative in-memory `AppState`.
+- `persistence.ts`: debounced atomic persistence of durable state.
+
+Main-process mutations use `update()`, which broadcasts the complete state to all renderer windows and schedules persistence.
+
+### Preload bridge
+
+`src/preload/index.ts` exposes only `window.gris.invoke` and `window.gris.on` through Electron's context bridge. Invoke channels are restricted by `ALLOWED_INVOKE_PREFIXES`; push subscriptions are restricted to the shared `PUSH` values. The renderer never receives `ipcRenderer`, Node filesystem APIs, or a general command-execution primitive.
+
+The full request/response contract lives in `src/shared/ipc.ts`. This contract is the source of truth for renderer calls and main handlers.
+
+### React renderer
+
+`src/renderer/src/App.tsx` composes the sidebar, tab/pane grid, right-side Files/Git panel, status bar, task wizard, and global shortcuts.
+
+Renderer state has two sources:
+
+- `store.ts` subscribes to main-process `AppState` broadcasts. Workspace, task, Git, agent, and command data are authoritative here.
+- `uiStore.ts` owns ephemeral local UI state: tabs, active pane, splits, panel widths, right-panel mode, and per-workspace Git focus.
+
+Key UI areas are:
+
+- `components/Sidebar.tsx`: workspace, primary checkout, task, and worktree navigation.
+- `components/TaskActionsMenu.tsx`: Review, Finder/app launchers, and task worktree removal.
+- `components/OpenInMenu.tsx`: shared Finder and configured-app popover shell.
+- `components/GitPanel.tsx`: source-control operations for one checkout at a time.
+- `screens/ReviewView.tsx`: task diffs grouped by repository.
+- `screens/WorkspaceView.tsx`: repository table, active tasks, and scoped commands.
+- `screens/MissionControlView.tsx`: cross-workspace attention and agent status.
+
+### Shared contracts and policy
+
+`src/shared/types.ts` defines serializable application records. `src/shared/ipc.ts` defines typed IPC. Pure policy that must be testable independently can also live in `src/shared`, such as `taskCleanup.ts`.
+
+`directTaskCleanup(entries)` is the policy adapter for the task-row shortcut. It does not touch Git or state. It produces explicit cleanup decisions and counts:
+
+- created worktree → `delete`;
+- attached worktree → `detach`;
+- dirty-delete count → confirmation copy in the renderer.
+
+## State model
+
+`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data.
+
+Durable configuration and records are persisted as JSON under Electron's user-data directory. Writes use a temporary file followed by atomic rename. Git status, agent sessions, approvals, usage, violations, and recent command/test data are transient and re-derived after restart.
+
+The store broadcasts whole-state snapshots. This is intentionally simple for the current application size; features should avoid creating a second authoritative domain store in the renderer.
+
+## Workspace and repository topology
+
+A workspace is a filesystem root plus registered repositories. Discovery only produces suggestions; registration explicitly grants operational scope.
+
+For tasks that include the workspace's root repository, the root repository worktree becomes the task's effective root. Other repository worktrees are placed beneath it at their original relative paths. Without a root-repository worktree, task worktrees are siblings under `<workspace>/<worktreesDir>/<task-slug>/`.
+
+Ownership resolution uses the nearest repository root, preventing a parent repository from claiming files inside a nested repository.
+
+## Git and agent safety model
+
+All application Git effects go through `src/main/git/exec.ts` and repository-level locking. Renderer actions identify a `GitTarget` (`workspaceId`, `repoId`, optional `worktreeId`); the main process resolves the real checkout path.
+
+Agent PTYs receive a shimmed `PATH`. The Git/`gh` shims audit commands and gate remote-affecting operations. Explicit user approval reruns a blocked operation through the audited path. An audit bridge also records application-initiated Git mutations.
+
+## Cleanup architecture
+
+There is one worktree mutation engine: `cleanupTask` in `src/main/tasks/tasks.ts`.
+
+1. `cleanupPlan` refreshes each ready worktree's status and excludes generated tooling files from user dirty state.
+2. `planCleanup` assigns safe defaults: clean created worktrees delete, dirty created worktrees skip, attached worktrees detach.
+3. The caller supplies explicit overrides where the user confirmed a destructive action.
+4. `cleanupTask` validates IDs, removes nested paths deepest-first, blocks deletion of a parent containing a surviving child, optionally deletes Gris-created branches, updates records/context, removes an empty task directory, and refreshes Git status.
+
+The full `CleanupDialog` exposes per-worktree choices. The task ellipsis is a shortcut: it shows live consequences, requires two clicks, deletes all created worktrees, detaches all attached worktrees, and preserves branches.
+
+## Testing strategy
+
+- Pure transformations and parsing use fast Vitest unit tests.
+- Git and worktree behavior uses temporary repositories in `tests/fixtures/makeFixture.ts`.
+- Main-process Electron imports are replaced by `tests/stubs/electron.ts` where appropriate.
+- Lifecycle tests validate real directory and branch outcomes, including dirty protection, attached worktree survival, nested deletion ordering, and the task-menu shortcut.
+
+The release validation baseline is typecheck, complete Vitest suite, production Electron/Vite build, and whitespace validation.

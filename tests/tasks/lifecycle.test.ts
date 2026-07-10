@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { replaceState } from '../../src/main/store'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
+import { directTaskCleanup } from '../../src/shared/taskCleanup'
 import { addWorkspace, registerRepo } from '../../src/main/workspace/registry'
 import {
   cleanupPlan,
@@ -178,6 +179,45 @@ describe('task lifecycle', () => {
     expect(workspace().tasks.find((t) => t.id === taskId)!.worktrees).toHaveLength(0)
     // the external worktree directory survives a detach
     expect(existsSync(attachPath)).toBe(true)
+  })
+
+  it('executes the task-menu shortcut without deleting attached worktrees or task branches', async () => {
+    const apiRepo = join(fixture.root, 'svc-api')
+    const webRepo = join(fixture.root, 'svc-web')
+    const attachPath = taskWorktreePath(workspace(), 'menu-cleanup', webRepoId, [
+      apiRepoId,
+      webRepoId
+    ])
+    await git(webRepo, 'worktree', 'add', '-b', 'task/menu-cleanup-web', attachPath, 'main')
+
+    const taskId = await createTask(workspaceId, 'Menu cleanup', 'menu-cleanup', [
+      {
+        repoId: apiRepoId,
+        branch: 'task/menu-cleanup-api',
+        baseRef: 'main',
+        action: 'create'
+      },
+      {
+        repoId: webRepoId,
+        branch: 'task/menu-cleanup-web',
+        baseRef: 'main',
+        action: 'attach'
+      }
+    ])
+    const task = workspace().tasks.find((candidate) => candidate.id === taskId)!
+    const created = task.worktrees.find((worktree) => worktree.repoId === apiRepoId)!
+    await writeFile(join(created.path, 'uncommitted.ts'), 'export {}\n')
+
+    const { entries } = await cleanupPlan(workspaceId, taskId)
+    const shortcut = directTaskCleanup(entries)
+    await cleanupTask(workspaceId, taskId, shortcut.decisions, false)
+
+    expect(workspace().tasks.find((candidate) => candidate.id === taskId)!.status).toBe('cleaned')
+    expect(existsSync(created.path)).toBe(false)
+    expect(existsSync(attachPath)).toBe(true)
+    expect(await git(apiRepo, 'branch', '--list', 'task/menu-cleanup-api')).toContain(
+      'task/menu-cleanup-api'
+    )
   })
 
   it('persists the base ref per worktree so reviews diff against the actual fork point', async () => {

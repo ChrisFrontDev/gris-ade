@@ -23,6 +23,7 @@ import {
 import { AgentLogo } from './AgentLogo'
 import { Chip } from './Chip'
 import { OpenInMenu } from './OpenInMenu'
+import { TaskActionsMenu } from './TaskActionsMenu'
 
 /**
  * Per-workspace controls: settings live in the overview tab (repos, roles,
@@ -591,6 +592,7 @@ function TaskNode({
   const anyFailed = task.worktrees.some((wt) => wt.setupState === 'failed')
   const anyPending = task.worktrees.some((wt) => wt.setupState === 'pending')
   const anyReady = task.worktrees.some((wt) => wt.setupState === 'ready')
+  const [taskMenu, setTaskMenu] = useState<DOMRect | null>(null)
   const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
 
   return (
@@ -651,45 +653,32 @@ function TaskNode({
             ))}
           <button
             className="rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            title={`Open the task root in Finder or a configured app\n${task.effectiveRootPath}`}
+            title={`Task actions — review, open, or remove worktrees\n${task.effectiveRootPath}`}
+            aria-label={`Actions for ${task.slug}`}
+            aria-haspopup="dialog"
+            aria-expanded={taskMenu !== null}
             onClick={(e) => {
               e.stopPropagation()
-              setOpenMenu({
-                path: task.effectiveRootPath,
-                anchor: e.currentTarget.getBoundingClientRect()
-              })
+              setTaskMenu(e.currentTarget.getBoundingClientRect())
             }}
           >
             ⋯
           </button>
-          <button
-            className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            title="Review this task's diffs"
-            onClick={(e) => {
-              e.stopPropagation()
-              onSelect()
-              openReviewTab(workspace.id, task.id, `review · ${task.slug}`)
-            }}
-          >
-            review
-          </button>
-          <button
-            className="rounded border border-border px-1 py-px text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            title="Open source control in this task's scope"
-            onClick={(e) => {
-              e.stopPropagation()
-              onSelect()
-              const first = task.worktrees.find((wt) => wt.setupState === 'ready')
-              openGitPanel(workspace.id, {
-                repoId: first?.repoId ?? workspace.repos[0]?.id ?? '',
-                worktreeId: first?.id
-              })
-            }}
-          >
-            git
-          </button>
         </span>
       </div>
+
+      {taskMenu && (
+        <TaskActionsMenu
+          workspace={workspace}
+          task={task}
+          anchor={taskMenu}
+          onReview={() => {
+            onSelect()
+            openReviewTab(workspace.id, task.id, `review · ${task.slug}`)
+          }}
+          onClose={() => setTaskMenu(null)}
+        />
+      )}
 
       {open && (
         <div className="ml-4 border-l border-border/40 pl-1.5">
