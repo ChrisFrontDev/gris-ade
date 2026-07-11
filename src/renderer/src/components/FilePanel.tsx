@@ -656,62 +656,71 @@ export function FilePanel({
       }}
     >
       <div
-        className="flex h-11 shrink-0 items-center border-b border-border px-3"
+        className="shrink-0 border-b border-border"
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
       >
-        {readyWorktrees.length > 0 ? (
-          <button
-            className="truncate rounded px-1 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-            title={
-              taskScoped
-                ? `showing the task's worktrees (${readyWorktrees.length} repo(s))\nclick to show the whole workspace`
-                : `rooted at the workspace\n${workspace.path}\nclick to focus the task's worktrees`
-            }
-            onClick={() => setPinWorkspaceRoot((v) => !v)}
-          >
-            {taskScoped ? (
-              <span className="inline-flex items-center gap-1">
-                <House size={11} /> {task?.slug}
-              </span>
-            ) : (
-              workspace.name
-            )}
-          </button>
-        ) : (
-          <span className="truncate font-mono text-xs text-muted-foreground">{workspace.name}</span>
-        )}
-        <div className="ml-auto">
-          <PanelSwitch />
+        <div className="flex h-9 items-center px-3">
+          {readyWorktrees.length > 0 ? (
+            <button
+              className="truncate rounded px-1 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              title={
+                taskScoped
+                  ? `showing the task's worktrees (${readyWorktrees.length} repo(s))\nclick to show the whole workspace`
+                  : `rooted at the workspace\n${workspace.path}\nclick to focus the task's worktrees`
+              }
+              onClick={() => setPinWorkspaceRoot((v) => !v)}
+            >
+              {taskScoped ? (
+                <span className="inline-flex items-center gap-1">
+                  <House size={11} /> {task?.slug}
+                </span>
+              ) : (
+                workspace.name
+              )}
+            </button>
+          ) : (
+            <span className="truncate font-mono text-xs text-muted-foreground">
+              {workspace.name}
+            </span>
+          )}
+          <div className="ml-auto">
+            <PanelSwitch />
+          </div>
         </div>
-        <button
-          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          title={`New file in ${toolbarParent}`}
-          onClick={() => beginCreate(toolbarParent, 'file')}
+        <div
+          className="flex h-8 items-center justify-end gap-0.5 px-3"
+          data-panel-toolbar="files"
         >
-          <FilePlus2 size={13} />
-        </button>
-        <button
-          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          title={`New folder in ${toolbarParent}`}
-          onClick={() => beginCreate(toolbarParent, 'dir')}
-        >
-          <FolderPlus size={13} />
-        </button>
-        <button
-          className="rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          title="Refresh"
-          onClick={() => {
-            setChildren({})
-            setExpanded(new Set(roots))
-            for (const path of roots) void load(path)
-          }}
-        >
-          <RefreshCw size={12} />
-        </button>
+          <button
+            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            title={`New file in ${toolbarParent}`}
+            onClick={() => beginCreate(toolbarParent, 'file')}
+          >
+            <FilePlus2 size={13} />
+          </button>
+          <button
+            className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            title={`New folder in ${toolbarParent}`}
+            onClick={() => beginCreate(toolbarParent, 'dir')}
+          >
+            <FolderPlus size={13} />
+          </button>
+          <button
+            className="rounded px-1.5 py-0.5 font-mono text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            title="Refresh"
+            onClick={() => {
+              setChildren({})
+              setExpanded(new Set(roots))
+              for (const path of roots) void load(path)
+            }}
+          >
+            <RefreshCw size={12} />
+          </button>
+        </div>
       </div>
       <div className="shrink-0 p-2">
         <input

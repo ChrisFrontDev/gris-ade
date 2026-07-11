@@ -11,6 +11,7 @@ import {
   agentSessionActivityLabel,
   agentSessionCardTitle,
   agentSessionTitle,
+  latestAgentTurns,
   relativeSessionTime,
   scopedAgentSessions
 } from '../../src/renderer/src/lib/agentSessionList'
@@ -63,7 +64,8 @@ describe('scopedAgentSessions', () => {
         preview: 'Agent: Finished the requested changes.',
         structuredTitle: 'Fix flaky tests',
         messageCount: 8,
-        hasStructuredTranscript: true
+        hasStructuredTranscript: true,
+        providerSessionId: 'provider-session'
       })
     ]
     const result = scopedAgentSessions(live, history, 'ws')
@@ -75,7 +77,8 @@ describe('scopedAgentSessions', () => {
       preview: 'Agent: Finished the requested changes.',
       structuredTitle: 'Fix flaky tests',
       messageCount: 8,
-      hasStructuredTranscript: true
+      hasStructuredTranscript: true,
+      providerSessionId: 'provider-session'
     })
   })
 
@@ -110,6 +113,22 @@ describe('scopedAgentSessions', () => {
     expect(agentNeedsInputCount(live, 'ws', 'task-a')).toBe(1)
     expect(agentNeedsInputCount(live, 'ws', 'task-b')).toBe(0)
     expect(agentNeedsInputCount(live, undefined)).toBe(0)
+  })
+})
+
+describe('latestAgentTurns', () => {
+  it('keeps only the last three provider-native conversation messages', () => {
+    const messages = ['one', 'two', 'three', 'four'].map((text, index) => ({
+      id: String(index),
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+      text
+    }))
+    expect(latestAgentTurns(messages).map((message) => message.text)).toEqual([
+      'two',
+      'three',
+      'four'
+    ])
+    expect(latestAgentTurns(messages, 0)).toEqual([])
   })
 })
 

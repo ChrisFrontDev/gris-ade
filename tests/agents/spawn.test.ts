@@ -150,6 +150,48 @@ describe('spawnAgent', () => {
     })
   })
 
+  it('resumes provider-native conversations with safe provider-specific arguments', async () => {
+    const ws = makeWorkspace()
+    const claudeId = '11111111-1111-4111-8111-111111111111'
+    const codexId = '22222222-2222-4222-8222-222222222222'
+
+    await spawnAgent(ws, 't1', 'r1', 'claude', claudeId)
+    expect(createPty).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        args: [
+          '--dangerously-skip-permissions',
+          '--plugin-dir',
+          '/gris/claude-plugin',
+          '--resume',
+          claudeId
+        ]
+      })
+    )
+    expect(getState().agentSessions.at(-1)?.providerSessionId).toBe(claudeId)
+
+    await spawnAgent(ws, 't1', 'r1', 'codex', codexId)
+    expect(createPty).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        args: [
+          '--dangerously-bypass-approvals-and-sandbox',
+          '--dangerously-bypass-hook-trust',
+          '-c',
+          'hooks=gris',
+          'resume',
+          codexId
+        ]
+      })
+    )
+    expect(getState().agentSessions.at(-1)?.providerSessionId).toBe(codexId)
+  })
+
+  it('refuses unsafe provider session ids before creating a PTY', async () => {
+    await expect(
+      spawnAgent(makeWorkspace(), 't1', 'r1', 'codex', '../another-session')
+    ).rejects.toThrow(/invalid provider session id/i)
+    expect(createPty).not.toHaveBeenCalled()
+  })
+
   it('refuses a root spawn while no worktree is ready', async () => {
     const ws = makeWorkspace()
     ws.tasks[0].worktrees[0].setupState = 'pending'

@@ -123,7 +123,14 @@ export interface Actions {
   /** Launch an agent CLI inside a task PTY (shimmed PATH, audited).
    *  repoId omitted = launch at the task's effective root (multi-repo scope). */
   'agent:spawn': {
-    req: { workspaceId: string; taskId: string; repoId?: string; agent: 'claude' | 'codex' }
+    req: {
+      workspaceId: string
+      taskId: string
+      repoId?: string
+      agent: 'claude' | 'codex'
+      /** Provider-native conversation to resume inside the same task scope. */
+      resumeSessionId?: string
+    }
     res: { id: string; cwd: string; label: string }
   }
   /** Durable session history from disk (survives restarts), newest first. */

@@ -7,6 +7,7 @@ import { codexActivityArgs, ensureClaudeActivityPlugin } from './hooks'
 import { markAgentActivity, markAgentExited, registerAgentSession } from './sessions'
 
 export type AgentCli = 'claude' | 'codex'
+const PROVIDER_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{7,127}$/i
 
 /**
  * Launch flags: agents run with permission prompts bypassed by default (the
@@ -14,11 +15,20 @@ export type AgentCli = 'claude' | 'codex'
  * approvals). gris-ade's boundaries are the audited PATH shim (gates remote
  * git) and the cwd scoping the agent to its worktree.
  */
-async function agentArgs(agent: AgentCli): Promise<string[]> {
-  if (agent === 'claude') {
-    return ['--dangerously-skip-permissions', '--plugin-dir', await ensureClaudeActivityPlugin()]
+async function agentArgs(agent: AgentCli, resumeSessionId?: string): Promise<string[]> {
+  if (resumeSessionId && !PROVIDER_SESSION_ID_RE.test(resumeSessionId)) {
+    throw new Error('Invalid provider session id')
   }
-  return ['--dangerously-bypass-approvals-and-sandbox', ...codexActivityArgs()]
+  if (agent === 'claude') {
+    const args = [
+      '--dangerously-skip-permissions',
+      '--plugin-dir',
+      await ensureClaudeActivityPlugin()
+    ]
+    return resumeSessionId ? [...args, '--resume', resumeSessionId] : args
+  }
+  const args = ['--dangerously-bypass-approvals-and-sandbox', ...codexActivityArgs()]
+  return resumeSessionId ? [...args, 'resume', resumeSessionId] : args
 }
 
 /**
@@ -32,8 +42,12 @@ export async function spawnAgent(
   workspace: WorkspaceRoot,
   taskId: string,
   repoId: string | undefined,
-  agent: AgentCli
+  agent: AgentCli,
+  resumeSessionId?: string
 ): Promise<{ id: string; cwd: string; label: string }> {
+  if (resumeSessionId && !PROVIDER_SESSION_ID_RE.test(resumeSessionId)) {
+    throw new Error('Invalid provider session id')
+  }
   const task = workspace.tasks.find((t) => t.id === taskId)
   if (!task) throw new Error(`Unknown task: ${taskId}`)
 
@@ -64,7 +78,7 @@ export async function spawnAgent(
     const created = createPty({
       cwd,
       shell: agent,
-      args: await agentArgs(agent),
+      args: await agentArgs(agent, resumeSessionId),
       env: { ...shimEnv(taskId), ...activityMonitor.env },
       onExit: (ptyId, exitCode) => {
         activityMonitor.dispose()
@@ -89,7 +103,8 @@ export async function spawnAgent(
     taskId,
     repoId,
     worktreeId,
-    agent
+    agent,
+    providerSessionId: resumeSessionId
   })
   void recordSessionStart(record)
   return { id, cwd, label }

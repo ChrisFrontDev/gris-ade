@@ -1,6 +1,7 @@
 import type {
   AgentSessionHistoryEntry,
   AgentSessionRecord,
+  AgentTranscriptMessage,
   WorkspaceRoot
 } from '@shared/types'
 
@@ -13,9 +14,19 @@ export interface AgentSessionListItem {
   structuredTitle?: string
   messageCount?: number
   hasStructuredTranscript?: boolean
+  providerSessionId?: string
 }
 
 export type AgentAttentionGroup = 'needs-input' | 'working' | 'recent'
+
+/** Orca-style expanded rows intentionally show only the most recent conversation turns. */
+export function latestAgentTurns(
+  messages: AgentTranscriptMessage[],
+  limit = 3
+): AgentTranscriptMessage[] {
+  const count = Math.max(0, limit)
+  return count === 0 ? [] : messages.slice(-count)
+}
 
 /** Turn-level activity with a safe fallback for legacy session records. */
 export function agentSessionActivity(
@@ -74,7 +85,8 @@ export function scopedAgentSessions(
         preview: durable?.preview,
         structuredTitle: durable?.structuredTitle,
         messageCount: durable?.messageCount,
-        hasStructuredTranscript: durable?.hasStructuredTranscript
+        hasStructuredTranscript: durable?.hasStructuredTranscript,
+        providerSessionId: session.providerSessionId ?? durable?.providerSessionId
       }
     }),
     ...history
@@ -87,7 +99,8 @@ export function scopedAgentSessions(
         preview: entry.preview,
         structuredTitle: entry.structuredTitle,
         messageCount: entry.messageCount,
-        hasStructuredTranscript: entry.hasStructuredTranscript
+        hasStructuredTranscript: entry.hasStructuredTranscript,
+        providerSessionId: entry.providerSessionId
       }))
   ]
     .filter(

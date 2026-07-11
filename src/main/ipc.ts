@@ -165,10 +165,10 @@ export function registerIpcHandlers(): void {
     return { id, cwd: resolved.cwd, label: repo ? repo.name : 'root' }
   })
 
-  handle('agent:spawn', ({ workspaceId, taskId, repoId, agent }) => {
+  handle('agent:spawn', ({ workspaceId, taskId, repoId, agent, resumeSessionId }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
-    return spawnAgent(workspace, taskId, repoId, agent)
+    return spawnAgent(workspace, taskId, repoId, agent, resumeSessionId)
   })
   handle('agent:sessionHistory', async ({ limit }) => ({
     sessions: await listSessionHistory(limit ?? 100)

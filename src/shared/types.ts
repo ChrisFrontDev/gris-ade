@@ -217,6 +217,8 @@ export interface AgentSessionRecord {
   repoId?: string
   worktreeId?: string
   agent: 'claude' | 'codex'
+  /** Native provider session identity when this launch resumes a known conversation. */
+  providerSessionId?: string
   /** Current turn-level attention state. Optional for history written by older app versions. */
   activity?: 'working' | 'needs-input' | 'finished'
   /** Timestamp used to reject delayed lifecycle events from an earlier turn. */
@@ -237,8 +239,6 @@ export interface AgentSessionHistoryEntry extends AgentSessionRecord {
   outputLines?: number
   /** Cleaned best-effort tail preview; raw PTY output is not structured chat. */
   preview?: string
-  /** Native provider session identity, when Gris can match it safely. */
-  providerSessionId?: string
   /** Provider-native conversation title (for example Claude ai-title or Codex thread title). */
   structuredTitle?: string
   /** Count of structured user/assistant text messages. */
