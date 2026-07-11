@@ -71,6 +71,7 @@ export type Tab =
       label: string
       sessionId: string
       initialMode?: 'conversation' | 'terminal'
+      modeRequestId?: number
       workspaceId: string
       taskId?: string
     }
@@ -820,6 +821,7 @@ export function openTranscriptTab(
       label,
       sessionId,
       initialMode,
+      modeRequestId: 0,
       workspaceId,
       taskId: contextTask(workspaceId, taskId)
     })
@@ -827,7 +829,9 @@ export function openTranscriptTab(
     set({
       ...state,
       tabs: state.tabs.map((tab) =>
-        tab.id === id && tab.kind === 'transcript' ? { ...tab, initialMode } : tab
+        tab.id === id && tab.kind === 'transcript'
+          ? { ...tab, initialMode, modeRequestId: (tab.modeRequestId ?? 0) + 1 }
+          : tab
       )
     })
     activateTab(id)

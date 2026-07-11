@@ -206,14 +206,23 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
         {(() => {
           const histById = new Map(history.map((h) => [h.id, h]))
           const liveIds = new Set(state.agentSessions.map((s) => s.id))
-          const merged: Array<{ session: AgentSessionRecord; hasTranscript: boolean }> = [
+          const merged: Array<{
+            session: AgentSessionRecord
+            hasTranscript: boolean
+            hasStructuredTranscript: boolean
+          }> = [
             ...state.agentSessions.map((s) => ({
               session: s,
-              hasTranscript: histById.get(s.id)?.hasTranscript ?? false
+              hasTranscript: histById.get(s.id)?.hasTranscript ?? false,
+              hasStructuredTranscript: histById.get(s.id)?.hasStructuredTranscript ?? false
             })),
             ...history
               .filter((h) => !liveIds.has(h.id))
-              .map((h) => ({ session: h, hasTranscript: h.hasTranscript }))
+              .map((h) => ({
+                session: h,
+                hasTranscript: h.hasTranscript,
+                hasStructuredTranscript: h.hasStructuredTranscript ?? false
+              }))
           ]
             .sort((a, b) => b.session.startedAt.localeCompare(a.session.startedAt))
             .slice(0, 50)
@@ -223,13 +232,14 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
             </p>
           ) : (
             <ul className="space-y-1">
-              {merged.map(({ session, hasTranscript }) => (
+              {merged.map(({ session, hasTranscript, hasStructuredTranscript }) => (
                 <SessionRow
                   key={session.id}
                   session={session}
                   state={state}
                   hasTab={ui.tabs.some((t) => t.id === `term:${session.id}`)}
                   hasTranscript={hasTranscript}
+                  hasStructuredTranscript={hasStructuredTranscript}
                 />
               ))}
             </ul>
@@ -484,12 +494,14 @@ function SessionRow({
   session,
   state,
   hasTab,
-  hasTranscript
+  hasTranscript,
+  hasStructuredTranscript
 }: {
   session: AgentSessionRecord
   state: AppState
   hasTab: boolean
   hasTranscript: boolean
+  hasStructuredTranscript: boolean
 }): React.JSX.Element {
   const ws = state.workspaces.find((w) => w.id === session.workspaceId)
   // no repoId = the agent runs at the task's effective root, not in one repo
@@ -579,8 +591,10 @@ function SessionRow({
         disabled={!hasTranscript}
         title={
           hasTranscript
-            ? 'open the recorded transcript (survives restarts)'
-            : 'no transcript recorded for this session'
+            ? hasStructuredTranscript
+              ? 'open the provider conversation (survives restarts)'
+              : 'open the recorded terminal replay (survives restarts)'
+            : 'no conversation or terminal replay was recorded for this session'
         }
         onClick={() => {
           // stamp the tab with the taskId only while that task still exists
@@ -593,12 +607,13 @@ function SessionRow({
               session.workspaceId,
               session.id,
               `${session.agent} · transcript`,
-              taskId
+              taskId,
+              hasStructuredTranscript ? 'conversation' : 'terminal'
             )
           )
         }}
       >
-        transcript
+        {hasStructuredTranscript ? 'conversation' : 'replay'}
       </button>
     </li>
   )

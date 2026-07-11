@@ -85,15 +85,17 @@ function RawTerminalTranscript({ content }: { content: string }): React.JSX.Elem
   return <div ref={containerRef} className="min-h-0 flex-1 overflow-hidden bg-term p-1" />
 }
 
-/** Provider-native conversation first, with the raw PTY capture retained as a fallback/debug view. */
+/** Provider-native conversation first, with raw PTY capture available only as an explicit replay. */
 export function TranscriptTab({
   sessionId,
   state,
-  initialMode = 'conversation'
+  initialMode = 'conversation',
+  modeRequestId = 0
 }: {
   sessionId: string
   state: AppState
   initialMode?: TranscriptMode
+  modeRequestId?: number
 }): React.JSX.Element {
   const [transcript, setTranscript] = useState<AgentSessionTranscript | null>(null)
   const [mode, setMode] = useState<TranscriptMode>(initialMode)
@@ -109,7 +111,6 @@ export function TranscriptTab({
       .then((result) => {
         if (cancelled) return
         setTranscript(result)
-        setMode(initialTranscriptMode(result.structured, initialMode))
       })
       .catch((cause) => {
         if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
@@ -117,7 +118,11 @@ export function TranscriptTab({
     return () => {
       cancelled = true
     }
-  }, [initialMode, sessionId])
+  }, [sessionId])
+
+  useEffect(() => {
+    setMode(initialTranscriptMode(undefined, initialMode))
+  }, [initialMode, modeRequestId, sessionId])
 
   const structured = transcript?.structured
   const modeButton =
@@ -126,7 +131,7 @@ export function TranscriptTab({
   return (
     <div className="flex h-full min-h-0 flex-col bg-term">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3 font-mono text-[11px] text-muted-foreground">
-        <span>conversation · read-only</span>
+        <span>{mode === 'conversation' ? 'conversation' : 'terminal replay'} · read-only</span>
         {structured?.title && (
           <span className="min-w-0 truncate text-foreground/80" title={structured.title}>
             {structured.title}

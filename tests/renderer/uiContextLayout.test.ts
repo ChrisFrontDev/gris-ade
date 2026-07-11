@@ -4,6 +4,7 @@ import {
   gridLeaves,
   openBrowserTab,
   openTerminalTab,
+  openTranscriptTab,
   splitGroup,
   syncContext
 } from '../../src/renderer/src/uiStore'
@@ -53,5 +54,36 @@ describe('uiStore context layout isolation', () => {
     expect(snapshot.activeTabId).not.toBe('term:agent-b')
     expect(snapshot.contextLayouts[taskBKey].activeTabId).toBe('term:agent-b')
     expect(snapshot.contextLayouts[taskBKey].groupOf['term:agent-b']).toBe(expectedGroup)
+  })
+
+  it('honors every explicit conversation or terminal replay request for an existing tab', () => {
+    syncContext('ws', 'task-a')
+    openTranscriptTab('ws', 'agent-transcript', 'Agent result', 'task-a', 'conversation')
+
+    let transcript = getUiSnapshot().tabs.find(
+      (tab) => tab.id === 'transcript:agent-transcript'
+    )
+    expect(transcript).toMatchObject({
+      kind: 'transcript',
+      initialMode: 'conversation',
+      modeRequestId: 0
+    })
+
+    openTranscriptTab('ws', 'agent-transcript', 'Agent result', 'task-a', 'terminal')
+    transcript = getUiSnapshot().tabs.find((tab) => tab.id === 'transcript:agent-transcript')
+    expect(transcript).toMatchObject({
+      kind: 'transcript',
+      initialMode: 'terminal',
+      modeRequestId: 1
+    })
+
+    openTranscriptTab('ws', 'agent-transcript', 'Agent result', 'task-a', 'conversation')
+    transcript = getUiSnapshot().tabs.find((tab) => tab.id === 'transcript:agent-transcript')
+    expect(transcript).toMatchObject({
+      kind: 'transcript',
+      initialMode: 'conversation',
+      modeRequestId: 2
+    })
+    expect(getUiSnapshot().activeTabId).toBe('transcript:agent-transcript')
   })
 })

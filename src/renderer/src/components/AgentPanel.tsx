@@ -392,7 +392,7 @@ export function AgentPanel({
                       : primaryIsReplay
                         ? 'Replay'
                         : 'Result'
-              const PrimaryIcon = primaryUsesTranscript ? ScrollText : SquareTerminal
+              const PrimaryIcon = primaryIsConversation ? ScrollText : SquareTerminal
               return (
                 <li
                   key={session.id}
@@ -444,8 +444,9 @@ export function AgentPanel({
                           void openTranscript(session, structuredTitle, 'conversation')
                         } else if (primaryIsReplay) {
                           void openTranscript(session, structuredTitle, 'terminal')
+                        } else {
+                          void openTerminal(session)
                         }
-                        else void openTerminal(session)
                       }}
                     >
                       <PrimaryIcon size={11} aria-hidden="true" /> {primaryLabel}

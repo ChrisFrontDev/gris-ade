@@ -558,6 +558,7 @@ function ContextSurface({
               sessionId={activeTab.sessionId}
               state={state}
               initialMode={activeTab.initialMode}
+              modeRequestId={activeTab.modeRequestId}
             />
           )}
           {activeContext && activeTab?.kind === 'kanban' && (
