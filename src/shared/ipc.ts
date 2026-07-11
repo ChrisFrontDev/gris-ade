@@ -1,5 +1,6 @@
 import type {
   AgentSessionHistoryEntry,
+  AgentSessionTranscript,
   AppState,
   BoardColumn,
   CleanupDecision,
@@ -130,10 +131,10 @@ export interface Actions {
     req: { limit?: number }
     res: { sessions: AgentSessionHistoryEntry[] }
   }
-  /** Read a session's recorded transcript (raw ANSI; last 2 MB max). */
+  /** Read structured provider messages plus raw ANSI fallback (last 2 MB max). */
   'agent:sessionTranscript': {
     req: { id: string }
-    res: { content: string; truncated: boolean; sizeBytes: number }
+    res: AgentSessionTranscript
   }
   /** Remote git operations the shim blocked for this task (pending approval). */
   'agent:blockedOps': {
@@ -178,6 +179,26 @@ export interface Actions {
   'fs:create': {
     req: { workspaceId: string; parentPath: string; name: string; kind: 'file' | 'dir' }
     res: { path: string; kind: 'file' | 'dir' }
+  }
+  /** Rename one ordinary entry without replacing a sibling. */
+  'fs:rename': {
+    req: { workspaceId: string; path: string; name: string }
+    res: { oldPath: string; path: string; kind: 'file' | 'dir' }
+  }
+  /** Permanently remove one ordinary file or directory. Protected roots are refused. */
+  'fs:delete': {
+    req: { workspaceId: string; path: string }
+    res: { path: string; kind: 'file' | 'dir' }
+  }
+  /** Copy one ordinary entry into an authorized directory without overwriting. */
+  'fs:copy': {
+    req: {
+      sourceWorkspaceId: string
+      sourcePath: string
+      destinationWorkspaceId: string
+      parentPath: string
+    }
+    res: { sourcePath: string; path: string; name: string; kind: 'file' | 'dir' }
   }
   /** Name-substring file search across the workspace (bounded walk). */
   'fs:search': {

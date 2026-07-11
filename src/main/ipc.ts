@@ -1,8 +1,11 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import {
+  copyEntry,
   createEntry,
+  deleteEntry,
   listDir,
   readFileForEditor,
+  renameEntry,
   searchFiles,
   writeFileFromEditor
 } from './workspace/files'
@@ -208,6 +211,28 @@ export function registerIpcHandlers(): void {
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
     return createEntry([workspace], parentPath, name, kind)
   })
+  handle('fs:rename', ({ workspaceId, path, name }) => {
+    const workspace = getState().workspaces.find((w) => w.id === workspaceId)
+    if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
+    return renameEntry(workspace, path, name)
+  })
+  handle('fs:delete', ({ workspaceId, path }) => {
+    const workspace = getState().workspaces.find((w) => w.id === workspaceId)
+    if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
+    return deleteEntry(workspace, path)
+  })
+  handle(
+    'fs:copy',
+    ({ sourceWorkspaceId, sourcePath, destinationWorkspaceId, parentPath }) => {
+      const sourceWorkspace = getState().workspaces.find((w) => w.id === sourceWorkspaceId)
+      if (!sourceWorkspace) throw new Error(`Unknown workspace: ${sourceWorkspaceId}`)
+      const destinationWorkspace = getState().workspaces.find(
+        (w) => w.id === destinationWorkspaceId
+      )
+      if (!destinationWorkspace) throw new Error(`Unknown workspace: ${destinationWorkspaceId}`)
+      return copyEntry(sourceWorkspace, destinationWorkspace, sourcePath, parentPath)
+    }
+  )
   handle('fs:search', ({ workspaceId, query }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)

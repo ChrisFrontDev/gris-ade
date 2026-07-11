@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isDirtyEditorTab } from './lib/tabInteractions'
+import { pathIsWithin, remapRenamedPath } from './lib/fileExplorer'
 import { insertGridSibling, type GridNode } from './lib/gridModel'
 import {
   createContextLayout,
@@ -69,6 +70,7 @@ export type Tab =
       kind: 'transcript'
       label: string
       sessionId: string
+      initialMode?: 'conversation' | 'terminal'
       workspaceId: string
       taskId?: string
     }
@@ -83,6 +85,13 @@ export type Tab =
  */
 export type SplitEdge = 'left' | 'right' | 'top' | 'bottom'
 
+export interface FileClipboard {
+  sourceWorkspaceId: string
+  path: string
+  name: string
+  kind: 'file' | 'dir'
+}
+
 const MIN_PANE_FRACTION = 0.1
 
 export interface UiState {
@@ -90,6 +99,8 @@ export interface UiState {
   activeTabId: string
   /** which tool the right sidebar shows */
   rightPanel: 'files' | 'git' | 'agents'
+  /** explorer-internal copy source; survives panel/context switches for cross-workspace paste */
+  fileClipboard?: FileClipboard
   /** per-workspace repo group to highlight/expand when the panel opens */
   gitFocus: Record<string, { repoId: string; worktreeId?: string }>
   layout: LayoutState
@@ -612,7 +623,15 @@ function revealedRightLayout(): LayoutState {
 }
 
 export function setRightPanel(mode: 'files' | 'git' | 'agents'): void {
-  set({ ...state, rightPanel: mode, layout: revealedRightLayout() })
+  const revealed = revealedRightLayout()
+  // Rich session rows need enough width for a title plus their four actions.
+  // Users may still resize narrower after opening the panel.
+  const layout =
+    mode === 'agents' && revealed.rightWidth < 320
+      ? { ...revealed, rightWidth: 320 }
+      : revealed
+  if (layout !== revealed) saveLayout(layout)
+  set({ ...state, rightPanel: mode, layout })
 }
 
 /** Show the git panel (it follows the active task context); a target focuses a repo group. */
@@ -715,19 +734,73 @@ export function openFileTab(
   repoName?: string,
   taskId?: string
 ): void {
+  const existing = state.tabs.find(
+    (tab) => tab.kind === 'editor' && tab.workspaceId === workspaceId && tab.path === path
+  )
+  if (existing) {
+    activateTab(existing.id)
+    return
+  }
   const id = `file:${workspaceId}:${path}`
-  if (!state.tabs.some((t) => t.id === id)) {
-    openTab({
-      id,
-      kind: 'editor',
-      label: path.split('/').pop() ?? path,
-      path,
-      repoName,
-      workspaceId,
-      taskId: contextTask(workspaceId, taskId)
+  openTab({
+    id,
+    kind: 'editor',
+    label: path.split('/').pop() ?? path,
+    path,
+    repoName,
+    workspaceId,
+    taskId: contextTask(workspaceId, taskId)
+  })
+}
+
+export function editorTabsForPath(workspaceId: string, path: string): Tab[] {
+  return state.tabs.filter(
+    (tab) =>
+      tab.kind === 'editor' && tab.workspaceId === workspaceId && pathIsWithin(tab.path, path)
+  )
+}
+
+/** Keep mounted editor models and dirty buffers attached to their renamed disk paths. */
+export function renameEditorPaths(workspaceId: string, oldPath: string, newPath: string): void {
+  set({
+    ...state,
+    tabs: state.tabs.map((tab) => {
+      if (tab.kind !== 'editor' || tab.workspaceId !== workspaceId) return tab
+      const path = remapRenamedPath(tab.path, oldPath, newPath)
+      return path === tab.path ? tab : { ...tab, path, label: path.split('/').pop() ?? path }
     })
-  } else {
-    activateTab(id)
+  })
+}
+
+export function closeEditorTabsForPath(workspaceId: string, path: string): void {
+  closeTabs(
+    editorTabsForPath(workspaceId, path).map((tab) => tab.id),
+    { forceDirty: true }
+  )
+}
+
+export function setFileClipboard(clipboard?: FileClipboard): void {
+  set({ ...state, fileClipboard: clipboard })
+}
+
+export function remapFileClipboard(workspaceId: string, oldPath: string, newPath: string): void {
+  const clipboard = state.fileClipboard
+  if (!clipboard || clipboard.sourceWorkspaceId !== workspaceId) return
+  const path = remapRenamedPath(clipboard.path, oldPath, newPath)
+  if (path === clipboard.path) return
+  set({
+    ...state,
+    fileClipboard: { ...clipboard, path, name: path.split('/').pop() ?? path }
+  })
+}
+
+export function clearFileClipboardForPath(workspaceId: string, path: string): void {
+  const clipboard = state.fileClipboard
+  if (
+    clipboard?.sourceWorkspaceId === workspaceId &&
+    pathIsWithin(clipboard.path, path)
+  ) {
+    set({ ...state, fileClipboard: undefined })
   }
 }
 
@@ -736,7 +809,8 @@ export function openTranscriptTab(
   workspaceId: string,
   sessionId: string,
   label: string,
-  taskId?: string
+  taskId?: string,
+  initialMode: 'conversation' | 'terminal' = 'conversation'
 ): void {
   const id = `transcript:${sessionId}`
   if (!state.tabs.some((t) => t.id === id)) {
@@ -745,10 +819,17 @@ export function openTranscriptTab(
       kind: 'transcript',
       label,
       sessionId,
+      initialMode,
       workspaceId,
       taskId: contextTask(workspaceId, taskId)
     })
   } else {
+    set({
+      ...state,
+      tabs: state.tabs.map((tab) =>
+        tab.id === id && tab.kind === 'transcript' ? { ...tab, initialMode } : tab
+      )
+    })
     activateTab(id)
   }
 }

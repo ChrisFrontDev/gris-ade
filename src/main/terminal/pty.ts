@@ -20,6 +20,7 @@ interface PtySession {
   cwd: string
   transcript: string[]
   transcriptBytes: number
+  onInput?: (id: string, data: string) => void
 }
 
 const sessions = new Map<string, PtySession>()
@@ -36,6 +37,8 @@ export interface CreatePtyOptions {
   onExit?: (id: string, exitCode: number) => void
   /** raw output tap (e.g. durable transcript recording) — same agnosticism */
   onData?: (id: string, data: string) => void
+  /** raw input tap (e.g. an agent prompt submission) — same agnosticism */
+  onInput?: (id: string, data: string) => void
 }
 
 export function createPty(opts: CreatePtyOptions): { id: string } {
@@ -51,7 +54,14 @@ export function createPty(opts: CreatePtyOptions): { id: string } {
     env: { ...(process.env as Record<string, string>), ...opts.env }
   })
 
-  const session: PtySession = { id, pty, cwd, transcript: [], transcriptBytes: 0 }
+  const session: PtySession = {
+    id,
+    pty,
+    cwd,
+    transcript: [],
+    transcriptBytes: 0,
+    onInput: opts.onInput
+  }
   sessions.set(id, session)
 
   pty.onData((data) => {
@@ -71,7 +81,10 @@ export function createPty(opts: CreatePtyOptions): { id: string } {
 }
 
 export function writePty(id: string, data: string): void {
-  sessions.get(id)?.pty.write(data)
+  const session = sessions.get(id)
+  if (!session) return
+  session.onInput?.(id, data)
+  session.pty.write(data)
 }
 
 export function resizePty(id: string, cols: number, rows: number): void {

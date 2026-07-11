@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { markAgentExited, registerAgentSession } from '../../src/main/agents/sessions'
+import {
+  markAgentActivity,
+  markAgentExited,
+  registerAgentSession
+} from '../../src/main/agents/sessions'
 import { getState, replaceState } from '../../src/main/store'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
 
@@ -22,15 +26,39 @@ describe('agent session registry', () => {
   it('registers a running session and marks it exited', () => {
     spawn('pty-1')
     expect(getState().agentSessions).toHaveLength(1)
-    expect(getState().agentSessions[0]).toMatchObject({ id: 'pty-1', status: 'running' })
+    expect(getState().agentSessions[0]).toMatchObject({
+      id: 'pty-1',
+      activity: 'needs-input',
+      status: 'running'
+    })
     expect(getState().agentSessions[0].startedAt).toBeTruthy()
 
     markAgentExited('pty-1', 2)
     expect(getState().agentSessions[0]).toMatchObject({
       status: 'exited',
+      activity: 'finished',
       exitCode: 2
     })
     expect(getState().agentSessions[0].endedAt).toBeTruthy()
+  })
+
+  it('tracks turn activity and rejects stale or post-exit lifecycle events', () => {
+    spawn('pty-activity')
+    const startedAt = getState().agentSessions[0].activityUpdatedAt!
+
+    markAgentActivity('pty-activity', 'working', '9999-07-11T12:00:00.000Z')
+    markAgentActivity('pty-activity', 'needs-input', startedAt)
+    expect(getState().agentSessions[0]).toMatchObject({
+      activity: 'working',
+      activityUpdatedAt: '9999-07-11T12:00:00.000Z'
+    })
+
+    markAgentExited('pty-activity', 0)
+    markAgentActivity('pty-activity', 'needs-input', '9999-07-11T13:00:00.000Z')
+    expect(getState().agentSessions[0]).toMatchObject({
+      activity: 'finished',
+      status: 'exited'
+    })
   })
 
   it('ignores exits for unknown ptys (non-agent terminals)', () => {

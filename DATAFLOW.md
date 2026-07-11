@@ -69,6 +69,46 @@ The authorized roots are the registered workspace path and task worktree paths a
 
 Right-click menus use the shared `OpenInMenu`: explorer actions (open/expand and create) appear first, followed by Reveal in Finder and configured application launchers. The header New File/New Folder buttons use the same creation state and target policy as the context menu.
 
+Copy/Paste uses a renderer-owned reference clipboard rather than the macOS/Finder clipboard:
+
+```text
+Copy ordinary file/folder (menu or focused-panel Cmd+C)
+  → store source workspace/path/name/kind in uiStore.fileClipboard
+  → clipboard indicator remains visible across panel/context switches
+
+Paste (menu or focused-panel Cmd+V)
+  → resolve destination (selected folder; selected file's parent; visible root fallback)
+  → fs:copy(source workspace/path, destination workspace/parent)
+  → authorize and realpath-check both sides
+  → reject protected source or destination inside source folder
+  → choose original name, `copy`, `copy 2`, ... without overwriting
+  → recursive host copy + refresh destination + select copied entry
+```
+
+Text inputs and editable content keep native clipboard shortcuts. Repeated Paste keeps the source in the internal clipboard, enabling deliberate multiple copies. Renaming a copied source remaps the clipboard path; deleting it clears the clipboard. A stale or externally removed source returns an inline explorer error without mutating the destination.
+
+Rename and delete extend that same flow:
+
+```text
+Rename ordinary file/folder
+  → inline prefilled name (Enter submits; Escape cancels)
+  → fs:rename validates parent containment + protected roots + sibling collision
+  → host rename
+  → remap selected/expanded/cached tree paths
+  → remap matching editor paths without recreating Monaco buffers
+  → refresh parent listing
+
+Delete ordinary file/folder
+  → first click counts matching open and dirty editor tabs
+  → show exact permanent/recursive consequence
+  → second click invokes fs:delete
+  → main revalidates containment and protected roots
+  → recursive remove for folders
+  → close confirmed editor tabs + prune tree cache + refresh parent
+```
+
+Workspace, repository, detected-project, and worktree roots are never copy/rename/delete sources in this flow. A directory containing one of those roots is protected as well, preventing an apparently ordinary parent-folder action from duplicating or invalidating registered topology. Rename refuses to replace an existing sibling. Dirty editor buffers remain mounted across rename; deletion closes them only after the warning and second click.
+
 ## Tab context menu and batch closing
 
 1. Right-clicking a visible tab activates it and opens `TabContextMenu` at the pointer, clipped to the viewport.
@@ -108,17 +148,66 @@ Sidebar Claude/Codex action
   → task:setActive
   → agent:spawn(workspaceId, taskId, optional repoId)
   → resolve task effective root or repository worktree
-  → create audited PTY with shimmed PATH
-  → store live agent session with its human-readable launch title
+  → create an isolated activity event file + provider lifecycle hooks
+  → create audited PTY with shimmed PATH and activity routing env
+  → store live agent session as process=running, activity=needs-input
   → append the titled durable history start event
   → open terminal tab
 ```
 
 The shim logs Git/`gh` activity. Gated remote operations become pending approval records. The pending-operation watcher broadcasts them to Mission Control. User approval invokes `agent:approveRemote`, which reruns that exact command once through the audited path and refreshes the pending list.
 
-PTY output uses `push:pty:data`; exit uses `push:pty:exit`. Durable transcript history is stored separately from transient live sessions.
+PTY output uses `push:pty:data`; exit uses `push:pty:exit`. Durable transcript history is stored separately from transient live sessions. While output is buffered, main counts newline-delimited output; the exit history event persists that count before the buffer is discarded.
 
-The Agents right-sidebar mode loads durable history through `agent:sessionHistory` and merges it with `AppState.agentSessions`. With a task selected it filters to that task; in Primary it includes every session in the active workspace. Live records determine status, durable records determine transcript availability, and running sessions sort above completed sessions. Every row shows the stored session title; history written by older versions receives an agent/repository or agent/task-root fallback title. Terminal opens the surviving `term:<sessionId>` tab, while Transcript opens the durable read-only transcript and restores the original task context when it is still active.
+Turn-level attention follows a provider-neutral lifecycle:
+
+```text
+new interactive session
+  → needs-input
+
+terminal Enter or provider UserPromptSubmit
+  → working
+
+provider PermissionRequest / elicitation / agent-needs-input notification
+  → needs-input
+
+provider Stop / StopFailure
+  → finished (PTY may remain open for another turn)
+
+PTY exit
+  → process exited + activity finished
+```
+
+Claude loads these hooks from a Gris-owned session plugin passed with `--plugin-dir`; Codex receives additive per-invocation hook config. Neither path modifies user or repository provider configuration. Hooks call `gris-agent-status`, which accepts only the three activity values and appends a timestamped JSONL event to the session's private event file. Main watches that file, ignores malformed, delayed, and post-exit events, then broadcasts the updated `AppState`. If hooks are disabled by provider or enterprise policy, terminal input still moves the session to `working`; Gris conservatively leaves it there until another authoritative event or process exit rather than interpreting silence.
+
+Claude launches also persist the resolved launch CWD. On history refresh or exit, main attempts provider-native enrichment:
+
+```text
+Gris agent session + raw PTY tail
+  → extract exact `claude --resume <session-id>` when present
+  → otherwise locate nearest Claude JSONL by launch CWD/time
+  → for time-only matches, require provider message text in this PTY capture
+  → parse ai-title + user/assistant text messages
+  → expose/persist provider ID, title, message count, latest preview
+```
+
+Codex follows the same presentation contract with its own native sources:
+
+```text
+Gris Codex session + launch CWD/time + raw PTY tail
+  → open newest ~/.codex/state_<n>.sqlite read-only
+  → resolve exact thread ID, or nearest thread with the same CWD/start time
+  → for time-only matches, require rollout conversation text in this PTY capture
+  → read native thread title + rollout_path from the threads row
+  → parse only event_msg user_message/agent_message records from rollout JSONL
+  → expose/persist provider ID, title, message count, latest assistant preview
+```
+
+Codex `response_item`, reasoning, token, tool, and TUI redraw records never become chat messages. SQLite remains provider-owned and read-only; Gris stores only the resolved presentation metadata in its append-only session history on exit.
+
+The Agents right-sidebar mode loads durable history through `agent:sessionHistory` and merges it with `AppState.agentSessions`. Claude and Codex structured metadata win over terminal heuristics; raw ANSI preview, output-line count, and byte size remain fallbacks. With a task selected the renderer filters to that task; in Primary it includes every session in the active workspace. Live records determine process/activity state, durable records determine transcript availability and presentation metadata, and sessions sort by attention (`needs-input`, `working`, `recent`) before recency. While any scoped session process is running, the panel silently refreshes provider metadata every five seconds so a newly generated title/message appears without reopening the panel.
+
+Every row favors the provider-generated title, then an explicit launch title, then the task title over a mechanical agent/repository label. Structured sessions show their user/assistant message count and latest assistant response. A text-and-icon badge exposes the current activity, and the primary row action adapts to Respond, Open, or Result; the overflow retains terminal, transcript, and worktree actions. Expandable details hold branch, precise scope, timestamps, and process outcomes. Terminal opens the surviving `term:<sessionId>` tab; Transcript calls `agent:sessionTranscript`, defaults to the structured conversation, and offers raw ANSI terminal replay as a secondary mode. Both restore the original task context when it is still active. The shared panel switch shows a scoped amber count while any live session needs input. Opening the Agents mode widens a narrower panel to 320 px once, but user resizing remains authoritative afterward.
 
 ## Git and review flow
 

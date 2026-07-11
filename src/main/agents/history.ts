@@ -2,8 +2,25 @@ import { appendFileSync, mkdirSync } from 'node:fs'
 import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app } from 'electron'
-import type { AgentSessionHistoryEntry, AgentSessionRecord } from '@shared/types'
+import type {
+  AgentSessionHistoryEntry,
+  AgentSessionRecord,
+  AgentSessionTranscript,
+  AgentStructuredTranscript
+} from '@shared/types'
 import { getState } from '../store'
+import {
+  claudeSessionMatchesTerminal,
+  claudeSessionIdFromTerminal,
+  resolveClaudeSession,
+  type ClaudeSessionDocument
+} from './claudeSession'
+import {
+  codexSessionMatchesTerminal,
+  resolveCodexSession,
+  type CodexSessionDocument
+} from './codexSession'
+import { transcriptPreview } from './transcriptSummary'
 
 /**
  * Durable agent-session history: an append-only JSONL event index plus one
@@ -24,9 +41,28 @@ const MAX_TRANSCRIPT_READ_BYTES = 2 * 1024 * 1024
 const FLUSH_MS = 1000
 const TRUNCATION_MARKER = '\n--- transcript truncated at 10MB ---\n'
 
+type StructuredHistoryMetadata = Pick<
+  AgentSessionHistoryEntry,
+  | 'providerSessionId'
+  | 'structuredTitle'
+  | 'messageCount'
+  | 'hasStructuredTranscript'
+  | 'preview'
+>
+
+type FoldedSession = AgentSessionRecord &
+  Partial<StructuredHistoryMetadata> & { outputLines?: number }
+
 type SessionEvent =
   | ({ type: 'start' } & AgentSessionRecord)
-  | { type: 'exit'; id: string; exitCode?: number; endedAt: string }
+  | {
+      type: 'exit'
+      id: string
+      exitCode?: number
+      endedAt: string
+      outputLines?: number
+      metadata?: Partial<StructuredHistoryMetadata>
+    }
 
 function historyDir(): string {
   return join(app.getPath('userData'), 'sessions')
@@ -39,6 +75,7 @@ function indexFile(): string {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const activeRecords = new Map<string, AgentSessionRecord>()
 
 /** Session ids are used as file names — anything but a UUID is refused. */
 function transcriptPath(id: string): string {
@@ -52,13 +89,26 @@ async function appendEvent(ev: SessionEvent): Promise<void> {
 }
 
 export async function recordSessionStart(rec: AgentSessionRecord): Promise<void> {
+  activeRecords.set(rec.id, rec)
   await appendEvent({ type: 'start', ...rec })
 }
 
 export async function recordSessionExit(id: string, exitCode: number): Promise<void> {
+  const outputLines = bufferedOutputLines(buffers.get(id))
   await flushTranscript(id)
+  const record = activeRecords.get(id) ?? (await foldIndex()).get(id)
+  const raw = await readRawTranscript(id)
+  const structured = record ? await structuredTranscriptFor(record, raw.content) : undefined
   buffers.delete(id)
-  await appendEvent({ type: 'exit', id, exitCode, endedAt: new Date().toISOString() })
+  activeRecords.delete(id)
+  await appendEvent({
+    type: 'exit',
+    id,
+    exitCode,
+    endedAt: new Date().toISOString(),
+    outputLines,
+    metadata: structured ? structuredMetadata(structured) : undefined
+  })
 }
 
 // ---------------------------------------------------------------- transcripts
@@ -69,6 +119,9 @@ interface TranscriptBuffer {
   writtenBytes: number
   truncated: boolean
   timer: NodeJS.Timeout | null
+  lineBreaks: number
+  hasOutput: boolean
+  endsWithNewline: boolean
 }
 
 const buffers = new Map<string, TranscriptBuffer>()
@@ -77,7 +130,16 @@ export function appendTranscriptChunk(id: string, data: string): void {
   if (!UUID_RE.test(id)) return
   let buf = buffers.get(id)
   if (!buf) {
-    buf = { chunks: [], pendingBytes: 0, writtenBytes: 0, truncated: false, timer: null }
+    buf = {
+      chunks: [],
+      pendingBytes: 0,
+      writtenBytes: 0,
+      truncated: false,
+      timer: null,
+      lineBreaks: 0,
+      hasOutput: false,
+      endsWithNewline: false
+    }
     buffers.set(id, buf)
   }
   if (buf.truncated) return
@@ -85,9 +147,11 @@ export function appendTranscriptChunk(id: string, data: string): void {
     buf.truncated = true
     buf.chunks.push(TRUNCATION_MARKER)
     buf.pendingBytes += TRUNCATION_MARKER.length
+    trackOutput(buf, TRUNCATION_MARKER)
   } else {
     buf.chunks.push(data)
     buf.pendingBytes += data.length
+    trackOutput(buf, data)
   }
   if (!buf.timer) {
     buf.timer = setTimeout(() => {
@@ -95,6 +159,18 @@ export function appendTranscriptChunk(id: string, data: string): void {
       void flushTranscript(id)
     }, FLUSH_MS)
   }
+}
+
+function trackOutput(buffer: TranscriptBuffer, data: string): void {
+  if (!data) return
+  buffer.hasOutput = true
+  buffer.lineBreaks += data.split('\n').length - 1
+  buffer.endsWithNewline = data.endsWith('\n')
+}
+
+function bufferedOutputLines(buffer?: TranscriptBuffer): number | undefined {
+  if (!buffer?.hasOutput) return undefined
+  return buffer.lineBreaks + (buffer.endsWithNewline ? 0 : 1)
 }
 
 async function flushTranscript(id: string): Promise<void> {
@@ -136,14 +212,14 @@ export function flushAllTranscriptsSync(): void {
 
 /** Fold the append-only event log into one record per session. Tolerates a
  *  torn last line (crash mid-append). */
-async function foldIndex(): Promise<Map<string, AgentSessionRecord>> {
+async function foldIndex(): Promise<Map<string, FoldedSession>> {
   let raw: string
   try {
     raw = await readFile(indexFile(), 'utf8')
   } catch {
     return new Map()
   }
-  const byId = new Map<string, AgentSessionRecord>()
+  const byId = new Map<string, FoldedSession>()
   for (const line of raw.split('\n')) {
     if (line.trim() === '') continue
     let ev: SessionEvent
@@ -161,10 +237,93 @@ async function foldIndex(): Promise<Map<string, AgentSessionRecord>> {
         rec.status = 'exited'
         rec.exitCode = ev.exitCode
         rec.endedAt = ev.endedAt
+        rec.outputLines = ev.outputLines
+        Object.assign(rec, ev.metadata)
       }
     }
   }
   return byId
+}
+
+async function transcriptTail(id: string, size: number): Promise<string> {
+  const handle = await open(transcriptPath(id), 'r')
+  try {
+    const length = Math.min(size, 32 * 1024)
+    const buffer = Buffer.alloc(length)
+    await handle.read(buffer, 0, length, Math.max(0, size - length))
+    return buffer.toString('utf8')
+  } finally {
+    await handle.close()
+  }
+}
+
+function sessionCwd(session: AgentSessionRecord): string | undefined {
+  if (session.cwd) return session.cwd
+  const workspace = getState().workspaces.find((candidate) => candidate.id === session.workspaceId)
+  const task = workspace?.tasks.find((candidate) => candidate.id === session.taskId)
+  if (!task) return undefined
+  if (session.worktreeId) {
+    const exact = task.worktrees.find((candidate) => candidate.id === session.worktreeId)
+    if (exact) return exact.path
+  }
+  if (session.repoId) {
+    const repoWorktree = task.worktrees.find(
+      (candidate) => candidate.repoId === session.repoId && candidate.setupState === 'ready'
+    )
+    if (repoWorktree) return repoWorktree.path
+  }
+  return task.effectiveRootPath
+}
+
+async function structuredTranscriptFor(
+  session: FoldedSession,
+  rawContent: string
+): Promise<ClaudeSessionDocument | CodexSessionDocument | undefined> {
+  if (session.agent === 'claude') {
+    const providerSessionId =
+      session.providerSessionId ?? claudeSessionIdFromTerminal(rawContent)
+    const document = await resolveClaudeSession({
+      cwd: sessionCwd(session),
+      startedAt: session.startedAt,
+      providerSessionId
+    })
+    if (!document || providerSessionId) return document
+    return claudeSessionMatchesTerminal(document, rawContent) ? document : undefined
+  }
+  if (session.agent === 'codex') {
+    const document = await resolveCodexSession({
+      cwd: sessionCwd(session),
+      startedAt: session.startedAt,
+      providerSessionId: session.providerSessionId
+    })
+    if (!document || session.providerSessionId) return document
+    return codexSessionMatchesTerminal(document, rawContent) ? document : undefined
+  }
+  return undefined
+}
+
+function structuredMetadata(
+  document: ClaudeSessionDocument | CodexSessionDocument
+): StructuredHistoryMetadata {
+  return {
+    providerSessionId: document.sessionId,
+    structuredTitle: document.title,
+    messageCount: document.messages.length,
+    hasStructuredTranscript: document.messages.length > 0,
+    preview: document.preview
+  }
+}
+
+function sharedStructuredTranscript(
+  document: ClaudeSessionDocument | CodexSessionDocument | undefined
+): AgentStructuredTranscript | undefined {
+  if (!document || document.messages.length === 0) return undefined
+  return {
+    provider: document.provider,
+    sessionId: document.sessionId,
+    title: document.title,
+    messages: document.messages
+  }
 }
 
 export async function listSessionHistory(limit = 100): Promise<AgentSessionHistoryEntry[]> {
@@ -181,14 +340,43 @@ export async function listSessionHistory(limit = 100): Promise<AgentSessionHisto
     const status = rec.status === 'running' && !liveRunning.has(rec.id) ? 'exited' : rec.status
     let hasTranscript = false
     let transcriptBytes: number | undefined
+    let rawTail = ''
+    let rawPreview: string | undefined
     try {
       const s = await stat(transcriptPath(rec.id))
       hasTranscript = s.size > 0
       transcriptBytes = s.size
+      if (hasTranscript) {
+        rawTail = await transcriptTail(rec.id, s.size)
+        rawPreview = transcriptPreview(rawTail)
+      }
     } catch {
       // no transcript file — session produced no output
     }
-    entries.push({ ...rec, status, hasTranscript, transcriptBytes })
+    const needsStructuredRefresh =
+      status === 'running' ||
+      !rec.providerSessionId ||
+      rec.messageCount === undefined ||
+      rec.hasStructuredTranscript === undefined ||
+      (!rec.structuredTitle && !rec.preview)
+    const structured = needsStructuredRefresh
+      ? await structuredTranscriptFor(rec, rawTail)
+      : undefined
+    const metadata = structured ? structuredMetadata(structured) : undefined
+    const hasStructuredTranscript =
+      metadata?.hasStructuredTranscript ?? rec.hasStructuredTranscript ?? false
+    entries.push({
+      ...rec,
+      status,
+      hasTranscript: hasTranscript || hasStructuredTranscript,
+      transcriptBytes,
+      outputLines: rec.outputLines ?? bufferedOutputLines(buffers.get(rec.id)),
+      providerSessionId: metadata?.providerSessionId ?? rec.providerSessionId,
+      structuredTitle: metadata?.structuredTitle ?? rec.structuredTitle,
+      messageCount: metadata?.messageCount ?? rec.messageCount,
+      hasStructuredTranscript,
+      preview: metadata?.preview ?? rec.preview ?? rawPreview
+    })
   }
   entries.sort((a, b) => b.startedAt.localeCompare(a.startedAt))
   return entries.slice(0, limit)
@@ -196,7 +384,18 @@ export async function listSessionHistory(limit = 100): Promise<AgentSessionHisto
 
 export async function readTranscript(
   id: string
-): Promise<{ content: string; truncated: boolean; sizeBytes: number }> {
+): Promise<AgentSessionTranscript> {
+  const raw = await readRawTranscript(id)
+  const session = (await foldIndex()).get(id)
+  const structured = session
+    ? sharedStructuredTranscript(await structuredTranscriptFor(session, raw.content))
+    : undefined
+  return { ...raw, structured }
+}
+
+async function readRawTranscript(
+  id: string
+): Promise<Omit<AgentSessionTranscript, 'structured'>> {
   const path = transcriptPath(id) // validates the id
   let handle
   try {
@@ -235,10 +434,36 @@ export async function pruneHistory(keep = MAX_SESSIONS): Promise<void> {
     // re-emit the folded records as events, oldest first
     const lines: string[] = []
     for (const rec of [...kept].reverse()) {
-      const { exitCode, endedAt, ...rest } = rec
+      const {
+        exitCode,
+        endedAt,
+        outputLines,
+        providerSessionId,
+        structuredTitle,
+        messageCount,
+        hasStructuredTranscript,
+        preview,
+        ...rest
+      } = rec
+      const metadata: Partial<StructuredHistoryMetadata> = {
+        providerSessionId,
+        structuredTitle,
+        messageCount,
+        hasStructuredTranscript,
+        preview
+      }
       lines.push(JSON.stringify({ type: 'start', ...rest, status: 'running' } satisfies SessionEvent))
       if (rec.status === 'exited' && endedAt) {
-        lines.push(JSON.stringify({ type: 'exit', id: rec.id, exitCode, endedAt } satisfies SessionEvent))
+        lines.push(
+          JSON.stringify({
+            type: 'exit',
+            id: rec.id,
+            exitCode,
+            endedAt,
+            outputLines,
+            metadata
+          } satisfies SessionEvent)
+        )
       }
     }
     const tmp = `${indexFile()}.tmp`

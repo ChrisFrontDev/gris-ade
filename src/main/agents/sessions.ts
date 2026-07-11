@@ -11,17 +11,35 @@ import { update } from '../store'
 const MAX_EXITED = 30
 
 export function registerAgentSession(
-  rec: Omit<AgentSessionRecord, 'status' | 'startedAt'>
+  rec: Omit<AgentSessionRecord, 'activity' | 'activityUpdatedAt' | 'status' | 'startedAt'>
 ): AgentSessionRecord {
+  const startedAt = new Date().toISOString()
   const full: AgentSessionRecord = {
     ...rec,
+    activity: 'needs-input',
+    activityUpdatedAt: startedAt,
     status: 'running',
-    startedAt: new Date().toISOString()
+    startedAt
   }
   update((draft) => {
     draft.agentSessions.push({ ...full })
   })
   return full
+}
+
+/** Apply a provider lifecycle event while rejecting stale or post-exit updates. */
+export function markAgentActivity(
+  ptyId: string,
+  activity: NonNullable<AgentSessionRecord['activity']>,
+  activityUpdatedAt = new Date().toISOString()
+): void {
+  update((draft) => {
+    const session = draft.agentSessions.find((candidate) => candidate.id === ptyId)
+    if (!session || session.status !== 'running') return
+    if (session.activityUpdatedAt && activityUpdatedAt < session.activityUpdatedAt) return
+    session.activity = activity
+    session.activityUpdatedAt = activityUpdatedAt
+  })
 }
 
 export function markAgentExited(ptyId: string, exitCode: number): void {
@@ -31,6 +49,8 @@ export function markAgentExited(ptyId: string, exitCode: number): void {
     session.status = 'exited'
     session.exitCode = exitCode
     session.endedAt = new Date().toISOString()
+    session.activity = 'finished'
+    session.activityUpdatedAt = session.endedAt
     const exited = draft.agentSessions.filter((s) => s.status === 'exited')
     if (exited.length > MAX_EXITED) {
       const drop = new Set(exited.slice(0, exited.length - MAX_EXITED).map((s) => s.id))

@@ -5,7 +5,13 @@ import type {
   WorkspaceRoot
 } from '../../src/shared/types'
 import {
+  agentAttentionGroup,
+  agentNeedsInputCount,
+  agentSessionActivity,
+  agentSessionActivityLabel,
+  agentSessionCardTitle,
   agentSessionTitle,
+  relativeSessionTime,
   scopedAgentSessions
 } from '../../src/renderer/src/lib/agentSessionList'
 
@@ -45,17 +51,65 @@ describe('scopedAgentSessions', () => {
   })
 
   it('uses live status, durable transcript metadata, and puts running sessions first', () => {
-    const live = [session('same', { status: 'running', title: 'codex · api' })]
+    const live = [
+      session('same', { status: 'running', activity: 'working', title: 'codex · api' })
+    ]
     const history = [
       historical('newer-exit', { startedAt: '2026-02-01T00:00:00.000Z' }),
-      historical('same', { status: 'exited', title: undefined })
+      historical('same', {
+        status: 'exited',
+        title: undefined,
+        outputLines: 42,
+        preview: 'Agent: Finished the requested changes.',
+        structuredTitle: 'Fix flaky tests',
+        messageCount: 8,
+        hasStructuredTranscript: true
+      })
     ]
     const result = scopedAgentSessions(live, history, 'ws')
     expect(result.map((item) => item.session.id)).toEqual(['same', 'newer-exit'])
     expect(result[0]).toMatchObject({
       session: { status: 'running', title: 'codex · api' },
-      hasTranscript: true
+      hasTranscript: true,
+      outputLines: 42,
+      preview: 'Agent: Finished the requested changes.',
+      structuredTitle: 'Fix flaky tests',
+      messageCount: 8,
+      hasStructuredTranscript: true
     })
+  })
+
+  it('orders sessions by attention before recency and supports legacy activity', () => {
+    const live = [
+      session('finished', {
+        status: 'running',
+        activity: 'finished',
+        startedAt: '2026-04-01T00:00:00.000Z'
+      }),
+      session('working', {
+        status: 'running',
+        activity: 'working',
+        startedAt: '2026-03-01T00:00:00.000Z'
+      }),
+      session('needs-input', {
+        status: 'running',
+        activity: 'needs-input',
+        startedAt: '2026-02-01T00:00:00.000Z'
+      })
+    ]
+
+    const result = scopedAgentSessions(live, [], 'ws')
+    expect(result.map((item) => item.session.id)).toEqual([
+      'needs-input',
+      'working',
+      'finished'
+    ])
+    expect(agentAttentionGroup(result[0].session)).toBe('needs-input')
+    expect(agentSessionActivity(session('legacy-running', { status: 'running' }))).toBe('working')
+    expect(agentSessionActivity(session('legacy-exit', { status: 'exited' }))).toBe('finished')
+    expect(agentNeedsInputCount(live, 'ws', 'task-a')).toBe(1)
+    expect(agentNeedsInputCount(live, 'ws', 'task-b')).toBe(0)
+    expect(agentNeedsInputCount(live, undefined)).toBe(0)
   })
 })
 
@@ -105,5 +159,25 @@ describe('agentSessionTitle', () => {
     )
     expect(agentSessionTitle(session('b', { repoId: 'repo-api' }), workspace)).toBe('codex · api')
     expect(agentSessionTitle(session('c'), workspace)).toBe('codex · improve-sessions (root)')
+  })
+
+  it('uses the task title for mechanical launch labels and formats relative age', () => {
+    expect(agentSessionCardTitle(session('a', { title: 'codex · api' }), workspace)).toBe(
+      'Improve sessions'
+    )
+    expect(agentSessionCardTitle(session('b', { title: 'Investigate flaky tests' }), workspace)).toBe(
+      'Investigate flaky tests'
+    )
+    expect(agentSessionCardTitle(session('c'), workspace, 'Identify current model')).toBe(
+      'Identify current model'
+    )
+    expect(agentSessionActivityLabel(2, 90, 8192)).toBe('2 msgs')
+    expect(agentSessionActivityLabel(undefined, 90, 8192)).toBe('90 lines')
+    expect(agentSessionActivityLabel(undefined, undefined, 8192)).toBe('8 KB')
+    const now = new Date('2026-07-10T12:00:00.000Z').getTime()
+    expect(relativeSessionTime('2026-07-10T11:59:30.000Z', now)).toBe('now')
+    expect(relativeSessionTime('2026-07-10T11:52:00.000Z', now)).toBe('8m ago')
+    expect(relativeSessionTime('2026-07-10T10:00:00.000Z', now)).toBe('2h ago')
+    expect(relativeSessionTime('2026-07-03T12:00:00.000Z', now)).toBe('7d ago')
   })
 })

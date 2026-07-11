@@ -209,12 +209,18 @@ export interface AgentSessionRecord {
   id: string
   /** Human-readable launch label. Optional for history written by older app versions. */
   title?: string
+  /** Launch directory, persisted so provider-native history can be resolved after restart/cleanup. */
+  cwd?: string
   workspaceId: string
   taskId: string
   /** absent = the agent was launched at the task's effective root, not in one repo */
   repoId?: string
   worktreeId?: string
   agent: 'claude' | 'codex'
+  /** Current turn-level attention state. Optional for history written by older app versions. */
+  activity?: 'working' | 'needs-input' | 'finished'
+  /** Timestamp used to reject delayed lifecycle events from an earlier turn. */
+  activityUpdatedAt?: string
   status: 'running' | 'exited'
   exitCode?: number
   startedAt: string
@@ -227,6 +233,39 @@ export interface AgentSessionRecord {
 export interface AgentSessionHistoryEntry extends AgentSessionRecord {
   hasTranscript: boolean
   transcriptBytes?: number
+  /** Raw transcript line count when recorded by this app version. */
+  outputLines?: number
+  /** Cleaned best-effort tail preview; raw PTY output is not structured chat. */
+  preview?: string
+  /** Native provider session identity, when Gris can match it safely. */
+  providerSessionId?: string
+  /** Provider-native conversation title (for example Claude ai-title or Codex thread title). */
+  structuredTitle?: string
+  /** Count of structured user/assistant text messages. */
+  messageCount?: number
+  hasStructuredTranscript?: boolean
+}
+
+export interface AgentTranscriptMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  timestamp?: string
+}
+
+export interface AgentStructuredTranscript {
+  provider: 'claude' | 'codex'
+  sessionId: string
+  title?: string
+  messages: AgentTranscriptMessage[]
+}
+
+export interface AgentSessionTranscript {
+  /** Raw ANSI PTY capture, retained as a provider-independent fallback. */
+  content: string
+  truncated: boolean
+  sizeBytes: number
+  structured?: AgentStructuredTranscript
 }
 
 /** A shim-blocked remote git op awaiting user approval. Transient.

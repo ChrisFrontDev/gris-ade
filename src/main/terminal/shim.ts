@@ -99,14 +99,29 @@ fi
 exec "$REAL_BIN" "$@"
 `
 
+const AGENT_STATUS_SHIM = `#!/bin/bash
+# gris-ade agent lifecycle bridge: provider hooks append one validated event.
+case "$1" in
+  working|needs-input|finished) ;;
+  *) exit 2 ;;
+esac
+
+EVENT_FILE="\${GRIS_ADE_AGENT_ACTIVITY_FILE:-}"
+if [ -z "$EVENT_FILE" ]; then exit 0; fi
+
+printf '{"activity":"%s","at":"%s"}\\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$EVENT_FILE"
+`
+
 export async function ensureShims(taskId: string): Promise<string> {
   const dir = shimDir(taskId)
   await mkdir(dir, { recursive: true })
   await mkdir(join(app.getPath('userData'), 'audit'), { recursive: true })
   await writeFile(join(dir, 'git'), GIT_SHIM)
   await writeFile(join(dir, 'gh'), GH_SHIM)
+  await writeFile(join(dir, 'gris-agent-status'), AGENT_STATUS_SHIM)
   await chmod(join(dir, 'git'), 0o755)
   await chmod(join(dir, 'gh'), 0o755)
+  await chmod(join(dir, 'gris-agent-status'), 0o755)
   return dir
 }
 

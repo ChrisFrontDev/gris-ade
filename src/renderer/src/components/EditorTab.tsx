@@ -10,6 +10,7 @@ const MonacoEditor = lazy(() => import('./MonacoEditor'))
  * code/view toggle for markdown files (rendered via marked).
  */
 export function EditorTab({ path }: { path: string }): React.JSX.Element {
+  const initialPath = useRef(path)
   const [initial, setInitial] = useState<string | null>(null)
   const [binary, setBinary] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -24,14 +25,16 @@ export function EditorTab({ path }: { path: string }): React.JSX.Element {
 
   useEffect(() => {
     void window.gris
-      .invoke('fs:read', { path })
+      .invoke('fs:read', { path: initialPath.current })
       .then(({ content, binary }) => {
         valueRef.current = content
         setBinary(binary)
         setInitial(content)
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
-  }, [path])
+    // A mounted editor's path can change after an explorer rename. Loading
+    // is mount-only so that path update cannot replace an unsaved buffer.
+  }, [])
 
   const save = useCallback(async (): Promise<void> => {
     if (!dirtyRef.current) return

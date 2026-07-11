@@ -1,10 +1,35 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FilePlus2, FolderPlus, House, RefreshCw } from 'lucide-react'
+import {
+  ClipboardPaste,
+  Copy,
+  FilePlus2,
+  FolderPlus,
+  House,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  X
+} from 'lucide-react'
 import type { TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
-import { creationParentPath, type ExplorerSelection } from '@/lib/fileExplorer'
+import {
+  creationParentPath,
+  explorerClipboardShortcut,
+  pathIsWithin,
+  remapRenamedPath,
+  type ExplorerSelection
+} from '@/lib/fileExplorer'
 import { repoColor } from '@/lib/repoHue'
-import { openFileTab } from '../uiStore'
+import {
+  clearFileClipboardForPath,
+  closeEditorTabsForPath,
+  editorTabsForPath,
+  openFileTab,
+  remapFileClipboard,
+  renameEditorPaths,
+  setFileClipboard,
+  useUi
+} from '../uiStore'
 import { FileEntryIcon } from './FileEntryIcon'
 import { OpenInMenu } from './OpenInMenu'
 import { PanelSwitch } from './PanelSwitch'
@@ -19,7 +44,9 @@ interface Entry {
 }
 
 interface SelectedEntry extends ExplorerSelection {
+  name: string
   ownerRepoId?: string
+  protectedRoot: boolean
 }
 
 interface CreationState {
@@ -31,11 +58,36 @@ interface CreationState {
 }
 
 interface FileMenuState {
+  name: string
   path: string
   kind: 'file' | 'dir'
   parentPath?: string
   ownerRepoId?: string
+  protectedRoot: boolean
   anchor: DOMRect
+}
+
+interface RenameState {
+  path: string
+  parentPath: string
+  kind: 'file' | 'dir'
+  name: string
+  originalName: string
+  error?: string
+  busy: boolean
+}
+
+interface DeleteState {
+  path: string
+  openTabs: number
+  dirtyTabs: number
+  error?: string
+  busy: boolean
+}
+
+interface ClipboardFeedback {
+  message: string
+  error: boolean
 }
 
 /**
@@ -56,6 +108,7 @@ export function FilePanel({
   workspace: WorkspaceRoot
   task?: TaskRecord
 }): React.JSX.Element {
+  const ui = useUi()
   const [children, setChildren] = useState<Record<string, Entry[]>>({})
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [filter, setFilter] = useState('')
@@ -63,6 +116,10 @@ export function FilePanel({
   const [openMenu, setOpenMenu] = useState<FileMenuState | null>(null)
   const [selected, setSelected] = useState<SelectedEntry | null>(null)
   const [creation, setCreation] = useState<CreationState | null>(null)
+  const [renaming, setRenaming] = useState<RenameState | null>(null)
+  const [deleting, setDeleting] = useState<DeleteState | null>(null)
+  const [clipboardBusy, setClipboardBusy] = useState(false)
+  const [clipboardFeedback, setClipboardFeedback] = useState<ClipboardFeedback | null>(null)
   const [pinWorkspaceRoot, setPinWorkspaceRoot] = useState(false)
 
   const ready = task?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
@@ -94,6 +151,9 @@ export function FilePanel({
     setChildren({})
     setSelected(null)
     setCreation(null)
+    setRenaming(null)
+    setDeleting(null)
+    setClipboardFeedback(null)
     setOpenMenu(null)
     // task view: every worktree root starts open — they are what the user
     // came to see; collapsing stays available per root
@@ -128,6 +188,8 @@ export function FilePanel({
 
   function beginCreate(parentPath: string, kind: 'file' | 'dir'): void {
     setOpenMenu(null)
+    setDeleting(null)
+    setRenaming(null)
     setFilter('')
     setExpanded((prev) => new Set(prev).add(parentPath))
     if (!children[parentPath]) void load(parentPath)
@@ -149,7 +211,13 @@ export function FilePanel({
         name,
         kind: creation.kind
       })
-      setSelected({ path: created.path, kind: created.kind, parentPath: creation.parentPath })
+      setSelected({
+        name,
+        path: created.path,
+        kind: created.kind,
+        parentPath: creation.parentPath,
+        protectedRoot: false
+      })
       if (created.kind === 'dir') {
         setChildren((prev) => ({ ...prev, [created.path]: [] }))
         setExpanded((prev) => new Set(prev).add(created.path))
@@ -168,6 +236,182 @@ export function FilePanel({
             }
           : null
       )
+    }
+  }
+
+  function beginRename(target: FileMenuState): void {
+    if (target.protectedRoot || !target.parentPath) return
+    setOpenMenu(null)
+    setDeleting(null)
+    setCreation(null)
+    setFilter('')
+    setRenaming({
+      path: target.path,
+      parentPath: target.parentPath,
+      kind: target.kind,
+      name: target.name,
+      originalName: target.name,
+      busy: false
+    })
+  }
+
+  async function submitRename(): Promise<void> {
+    if (!renaming || renaming.busy) return
+    const name = renaming.name.trim()
+    if (!name) {
+      setRenaming({ ...renaming, error: 'Enter a name' })
+      return
+    }
+    if (name === renaming.originalName) {
+      setRenaming(null)
+      return
+    }
+    const wasExpanded = expanded.has(renaming.path)
+    setRenaming({ ...renaming, name, error: undefined, busy: true })
+    try {
+      const renamed = await window.gris.invoke('fs:rename', {
+        workspaceId: workspace.id,
+        path: renaming.path,
+        name
+      })
+      renameEditorPaths(workspace.id, renamed.oldPath, renamed.path)
+      remapFileClipboard(workspace.id, renamed.oldPath, renamed.path)
+      setChildren((previous) => {
+        const next = { ...previous }
+        for (const cachedPath of Object.keys(next)) {
+          if (pathIsWithin(cachedPath, renamed.oldPath)) delete next[cachedPath]
+        }
+        return next
+      })
+      setExpanded(
+        (previous) =>
+          new Set(
+            [...previous].map((path) =>
+              remapRenamedPath(path, renamed.oldPath, renamed.path)
+            )
+          )
+      )
+      setSelected({
+        name,
+        path: renamed.path,
+        kind: renamed.kind,
+        parentPath: renaming.parentPath,
+        protectedRoot: false
+      })
+      setRenaming(null)
+      await load(renaming.parentPath)
+      if (renamed.kind === 'dir' && wasExpanded) await load(renamed.path)
+    } catch (cause) {
+      setRenaming((current) =>
+        current
+          ? {
+              ...current,
+              busy: false,
+              error: cause instanceof Error ? cause.message : String(cause)
+            }
+          : null
+      )
+    }
+  }
+
+  async function confirmDelete(): Promise<void> {
+    if (!openMenu || openMenu.protectedRoot) return
+    if (!deleting || deleting.path !== openMenu.path) {
+      const tabs = editorTabsForPath(workspace.id, openMenu.path)
+      setDeleting({
+        path: openMenu.path,
+        openTabs: tabs.length,
+        dirtyTabs: tabs.filter((tab) => tab.kind === 'editor' && tab.dirty).length,
+        busy: false
+      })
+      return
+    }
+    if (deleting.busy) return
+    setDeleting({ ...deleting, busy: true, error: undefined })
+    try {
+      const removed = await window.gris.invoke('fs:delete', {
+        workspaceId: workspace.id,
+        path: openMenu.path
+      })
+      closeEditorTabsForPath(workspace.id, removed.path)
+      clearFileClipboardForPath(workspace.id, removed.path)
+      setChildren((previous) => {
+        const next = { ...previous }
+        for (const cachedPath of Object.keys(next)) {
+          if (pathIsWithin(cachedPath, removed.path)) delete next[cachedPath]
+        }
+        return next
+      })
+      setExpanded(
+        (previous) => new Set([...previous].filter((path) => !pathIsWithin(path, removed.path)))
+      )
+      if (selected && pathIsWithin(selected.path, removed.path)) setSelected(null)
+      const parentPath = openMenu.parentPath
+      setOpenMenu(null)
+      setDeleting(null)
+      if (parentPath) await load(parentPath)
+    } catch (cause) {
+      setDeleting((current) =>
+        current
+          ? {
+              ...current,
+              busy: false,
+              error: cause instanceof Error ? cause.message : String(cause)
+            }
+          : null
+      )
+    }
+  }
+
+  function copySelection(target: SelectedEntry): void {
+    if (target.protectedRoot) {
+      setClipboardFeedback({
+        message: 'Project and worktree roots cannot be copied from the explorer',
+        error: true
+      })
+      closeContextMenu()
+      return
+    }
+    setFileClipboard({
+      sourceWorkspaceId: workspace.id,
+      path: target.path,
+      name: target.name,
+      kind: target.kind
+    })
+    setClipboardFeedback({ message: `Copied “${target.name}”`, error: false })
+    closeContextMenu()
+  }
+
+  async function pasteInto(parentPath: string): Promise<void> {
+    const clipboard = ui.fileClipboard
+    if (!clipboard || clipboardBusy) return
+    setClipboardBusy(true)
+    setClipboardFeedback(null)
+    try {
+      const copied = await window.gris.invoke('fs:copy', {
+        sourceWorkspaceId: clipboard.sourceWorkspaceId,
+        sourcePath: clipboard.path,
+        destinationWorkspaceId: workspace.id,
+        parentPath
+      })
+      setSelected({
+        name: copied.name,
+        path: copied.path,
+        kind: copied.kind,
+        parentPath,
+        protectedRoot: false
+      })
+      await load(parentPath)
+      setClipboardFeedback({ message: `Pasted “${copied.name}”`, error: false })
+      closeContextMenu()
+    } catch (cause) {
+      setClipboardFeedback({
+        message: cause instanceof Error ? cause.message : String(cause),
+        error: true
+      })
+      closeContextMenu()
+    } finally {
+      setClipboardBusy(false)
     }
   }
 
@@ -205,6 +449,9 @@ export function FilePanel({
   function showContextMenu(event: React.MouseEvent, target: SelectedEntry): void {
     event.preventDefault()
     event.stopPropagation()
+    ;(event.currentTarget as HTMLElement).focus({ preventScroll: true })
+    setRenaming(null)
+    setDeleting(null)
     setSelected(target)
     setOpenMenu({
       ...target,
@@ -224,12 +471,72 @@ export function FilePanel({
           const isOpen = expanded.has(entry.path)
           const ownerName = entry.isRepoRoot ? repoNameFor(entry.ownerRepoId) : undefined
           const selection: SelectedEntry = {
+            name: entry.name,
             path: entry.path,
             kind: entry.kind,
             parentPath: path,
-            ownerRepoId: entry.ownerRepoId
+            ownerRepoId: entry.ownerRepoId,
+            protectedRoot: entry.isRepoRoot
           }
           const isSelected = selected?.path === entry.path
+          if (renaming?.path === entry.path) {
+            const extensionAt = entry.kind === 'file' ? renaming.name.lastIndexOf('.') : -1
+            return (
+              <div key={entry.path}>
+                <div
+                  className="flex min-w-0 items-center gap-1.5 py-[3px] pr-1"
+                  style={{ paddingLeft: `${depth * 14 + 7}px` }}
+                >
+                  {entry.kind === 'dir' ? (
+                    <span
+                      className={cn(
+                        'w-3 shrink-0 text-center font-mono text-[10px] text-muted-foreground transition-transform',
+                        isOpen && 'rotate-90'
+                      )}
+                    >
+                      ›
+                    </span>
+                  ) : (
+                    <span className="w-3 shrink-0" />
+                  )}
+                  <FileEntryIcon name={renaming.name} kind={entry.kind} open={isOpen} />
+                  <input
+                    autoFocus
+                    className="min-w-0 flex-1 rounded border border-primary/40 bg-background/85 px-1.5 py-0.5 font-mono text-xs outline-none shadow-sm"
+                    aria-label={`Rename ${entry.name}`}
+                    value={renaming.name}
+                    disabled={renaming.busy}
+                    onFocus={(event) =>
+                      event.currentTarget.setSelectionRange(
+                        0,
+                        extensionAt > 0 ? extensionAt : renaming.name.length
+                      )
+                    }
+                    onChange={(event) =>
+                      setRenaming((current) =>
+                        current
+                          ? { ...current, name: event.target.value, error: undefined }
+                          : null
+                      )
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void submitRename()
+                      if (event.key === 'Escape') setRenaming(null)
+                    }}
+                  />
+                </div>
+                {renaming.error && (
+                  <p
+                    className="pr-2 pt-0.5 text-[10px] text-destructive"
+                    style={{ paddingLeft: `${depth * 14 + 42}px` }}
+                  >
+                    {renaming.error}
+                  </p>
+                )}
+                {isOpen && renderLevel(entry.path, depth + 1)}
+              </div>
+            )
+          }
           return (
             <div key={entry.path}>
               <div className="group/row flex items-center">
@@ -290,6 +597,7 @@ export function FilePanel({
                     onClick={(event) => {
                       event.stopPropagation()
                       setSelected(selection)
+                      setDeleting(null)
                       setOpenMenu({
                         ...selection,
                         anchor: event.currentTarget.getBoundingClientRect()
@@ -317,8 +625,36 @@ export function FilePanel({
   const menuRow =
     'flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-accent'
 
+  function closeContextMenu(): void {
+    setOpenMenu(null)
+    setDeleting(null)
+  }
+
   return (
-    <aside className="flex w-full flex-col border-l border-border bg-panel/60">
+    <aside
+      className="flex w-full flex-col border-l border-border bg-panel/60"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        const target = event.target as HTMLElement
+        const action = explorerClipboardShortcut({
+          key: event.key,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          editableTarget:
+            target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA',
+          hasSelection: !!selected,
+          hasClipboard: !!ui.fileClipboard
+        })
+        if (action === 'copy' && selected) {
+          event.preventDefault()
+          copySelection(selected)
+        }
+        if (action === 'paste') {
+          event.preventDefault()
+          void pasteInto(toolbarParent)
+        }
+      }}
+    >
       <div
         className="flex h-11 shrink-0 items-center border-b border-border px-3"
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
@@ -384,12 +720,51 @@ export function FilePanel({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
+        {ui.fileClipboard && (
+          <div
+            className="mt-1.5 flex min-w-0 items-center gap-1.5 rounded border border-border bg-background/35 px-1.5 py-1"
+            title={`Copied from ${ui.fileClipboard.path}`}
+          >
+            <Copy size={10} className="shrink-0 text-muted-foreground" />
+            <span className="shrink-0 font-mono text-[9px] text-muted-foreground">clipboard</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-[10px]">
+              {ui.fileClipboard.name}
+            </span>
+            <button
+              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              title="Clear file clipboard"
+              aria-label="Clear file clipboard"
+              onClick={() => {
+                setFileClipboard(undefined)
+                setClipboardFeedback(null)
+              }}
+            >
+              <X size={10} />
+            </button>
+          </div>
+        )}
+        {clipboardFeedback && (
+          <p
+            className={cn(
+              'mt-1 truncate px-1 font-mono text-[9px]',
+              clipboardFeedback.error ? 'text-destructive' : 'text-muted-foreground'
+            )}
+            title={clipboardFeedback.message}
+          >
+            {clipboardFeedback.message}
+          </p>
+        )}
       </div>
       <div
         className="min-h-0 flex-1 overflow-y-auto px-1 pb-2"
         onContextMenu={(event) => {
           if (event.target !== event.currentTarget) return
-          showContextMenu(event, { path: roots[0], kind: 'dir' })
+          showContextMenu(event, {
+            name: workspace.name,
+            path: roots[0],
+            kind: 'dir',
+            protectedRoot: true
+          })
         }}
       >
         {error ? (
@@ -410,14 +785,22 @@ export function FilePanel({
                       )}
                       title={`${wt.path}\n${wt.branch}\nright-click: actions`}
                       onClick={() => {
-                        setSelected({ path: wt.path, kind: 'dir', ownerRepoId: wt.repoId })
+                        setSelected({
+                          name,
+                          path: wt.path,
+                          kind: 'dir',
+                          ownerRepoId: wt.repoId,
+                          protectedRoot: true
+                        })
                         toggleDirectory(wt.path)
                       }}
                       onContextMenu={(event) =>
                         showContextMenu(event, {
+                          name,
                           path: wt.path,
                           kind: 'dir',
-                          ownerRepoId: wt.repoId
+                          ownerRepoId: wt.repoId,
+                          protectedRoot: true
                         })
                       }
                     >
@@ -445,11 +828,14 @@ export function FilePanel({
                       onClick={(event) => {
                         event.stopPropagation()
                         const target = {
+                          name,
                           path: wt.path,
                           kind: 'dir' as const,
-                          ownerRepoId: wt.repoId
+                          ownerRepoId: wt.repoId,
+                          protectedRoot: true
                         }
                         setSelected(target)
+                        setDeleting(null)
                         setOpenMenu({
                           ...target,
                           anchor: event.currentTarget.getBoundingClientRect()
@@ -484,7 +870,7 @@ export function FilePanel({
         <OpenInMenu
           path={openMenu.path}
           anchor={openMenu.anchor}
-          onClose={() => setOpenMenu(null)}
+          onClose={closeContextMenu}
           leadingActions={
             <>
               {openMenu.kind === 'file' ? (
@@ -496,7 +882,7 @@ export function FilePanel({
                       openMenu.path,
                       repoNameFor(openMenu.ownerRepoId)
                     )
-                    setOpenMenu(null)
+                    closeContextMenu()
                   }}
                 >
                   Open in editor
@@ -506,13 +892,37 @@ export function FilePanel({
                   className={menuRow}
                   onClick={() => {
                     toggleDirectory(openMenu.path)
-                    setOpenMenu(null)
+                    closeContextMenu()
                   }}
                 >
                   {expanded.has(openMenu.path) ? 'Collapse folder' : 'Expand folder'}
                 </button>
               )}
+              {!openMenu.protectedRoot && (
+                <>
+                  <button className={menuRow} onClick={() => beginRename(openMenu)}>
+                    <Pencil size={12} /> Rename…
+                  </button>
+                  <button className={menuRow} onClick={() => copySelection(openMenu)}>
+                    <Copy size={12} /> Copy
+                    <span className="ml-auto font-mono text-[9px] text-muted-foreground">⌘C</span>
+                  </button>
+                </>
+              )}
               <div className="my-1 border-t border-border" />
+              <button
+                className={cn(menuRow, 'disabled:pointer-events-none disabled:opacity-35')}
+                disabled={!ui.fileClipboard || clipboardBusy}
+                onClick={() => void pasteInto(menuParent)}
+              >
+                <ClipboardPaste size={12} />
+                {clipboardBusy
+                  ? 'Pasting…'
+                  : ui.fileClipboard
+                    ? `Paste “${ui.fileClipboard.name}”`
+                    : 'Paste'}
+                <span className="ml-auto font-mono text-[9px] text-muted-foreground">⌘V</span>
+              </button>
               <button className={menuRow} onClick={() => beginCreate(menuParent, 'file')}>
                 <FilePlus2 size={12} /> New File…
               </button>
@@ -521,6 +931,54 @@ export function FilePanel({
               </button>
               <div className="my-1 border-t border-border" />
             </>
+          }
+          trailingActions={
+            openMenu.protectedRoot ? (
+              <p className="px-2 py-1 text-[10px] leading-relaxed text-muted-foreground">
+                Project and worktree roots are managed from their workspace or task menu.
+              </p>
+            ) : (
+              <>
+                {deleting?.path === openMenu.path && (
+                  <div className="mx-1 mb-1 rounded-md border border-destructive/25 bg-destructive/5 px-2 py-1.5">
+                    <p className="text-[10px] leading-relaxed text-destructive">
+                      {openMenu.kind === 'dir'
+                        ? `Permanently delete “${openMenu.name}” and everything inside?`
+                        : `Permanently delete “${openMenu.name}”?`}
+                    </p>
+                    {deleting.openTabs > 0 && (
+                      <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground">
+                        Closes {deleting.openTabs} open {deleting.openTabs === 1 ? 'editor' : 'editors'}
+                        {deleting.dirtyTabs > 0
+                          ? `, including ${deleting.dirtyTabs} with unsaved changes`
+                          : ''}
+                        .
+                      </p>
+                    )}
+                    {deleting.error && (
+                      <p className="mt-1 text-[9px] leading-relaxed text-destructive">
+                        {deleting.error}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <button
+                  className={cn(
+                    menuRow,
+                    'text-destructive hover:bg-destructive/15',
+                    deleting?.busy && 'pointer-events-none opacity-50'
+                  )}
+                  onClick={() => void confirmDelete()}
+                >
+                  <Trash2 size={12} />
+                  {deleting?.path === openMenu.path
+                    ? deleting.busy
+                      ? 'Deleting…'
+                      : 'Click again to delete'
+                    : `Delete ${openMenu.kind === 'dir' ? 'Folder' : 'File'}…`}
+                </button>
+              </>
+            )
           }
         />
       )}

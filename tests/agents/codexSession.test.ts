@@ -1,0 +1,138 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it } from 'vitest'
+import {
+  codexSessionMatchesTerminal,
+  resolveCodexSession
+} from '../../src/main/agents/codexSession'
+
+function jsonl(records: unknown[]): string {
+  return records.map((record) => JSON.stringify(record)).join('\n') + '\n'
+}
+
+async function fixture(
+  root: string,
+  cwd: string,
+  sessionId: string,
+  timestamp: string,
+  title = 'Identify current model'
+): Promise<{ statePath: string; rolloutPath: string }> {
+  const statePath = join(root, 'state_5.sqlite')
+  const rolloutPath = join(root, `rollout-${sessionId}.jsonl`)
+  await mkdir(root, { recursive: true })
+  await writeFile(
+    rolloutPath,
+    jsonl([
+      {
+        timestamp,
+        type: 'session_meta',
+        payload: { id: sessionId, session_id: sessionId, timestamp, cwd }
+      },
+      {
+        timestamp: '2026-07-10T17:04:08.309Z',
+        type: 'event_msg',
+        payload: { type: 'user_message', message: 'qual é o seu modelo ?' }
+      },
+      {
+        timestamp: '2026-07-10T17:04:10.708Z',
+        type: 'event_msg',
+        payload: { type: 'agent_message', message: 'Sou o Codex, baseado no GPT‑5.' }
+      },
+      {
+        timestamp: '2026-07-10T17:04:10.709Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'duplicate response item' }]
+        }
+      },
+      {
+        timestamp: '2026-07-10T17:04:10.720Z',
+        type: 'event_msg',
+        payload: { type: 'token_count', info: {} }
+      }
+    ]),
+    'utf8'
+  )
+
+  const database = new DatabaseSync(statePath)
+  database.exec(`
+    CREATE TABLE threads (
+      id TEXT PRIMARY KEY,
+      rollout_path TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      created_at_ms INTEGER,
+      cwd TEXT NOT NULL,
+      title TEXT NOT NULL
+    )
+  `)
+  const createdAtMs = new Date(timestamp).getTime()
+  database
+    .prepare(
+      'INSERT INTO threads (id, rollout_path, created_at, created_at_ms, cwd, title) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    .run(sessionId, rolloutPath, Math.floor(createdAtMs / 1000), createdAtMs, cwd, title)
+  database.close()
+  return { statePath, rolloutPath }
+}
+
+describe('Codex structured sessions', () => {
+  it('reads the native SQLite title and only conversational rollout events', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gris-codex-state-'))
+    const cwd = '/tmp/gris/codex-worktree'
+    const sessionId = randomUUID()
+    const startedAt = '2026-07-10T17:04:01.744Z'
+    const { statePath } = await fixture(root, cwd, sessionId, startedAt)
+
+    const session = await resolveCodexSession(
+      { cwd, startedAt, providerSessionId: sessionId },
+      { statePath }
+    )
+
+    expect(session).toMatchObject({
+      provider: 'codex',
+      sessionId,
+      title: 'Identify current model',
+      preview: 'Agent: Sou o Codex, baseado no GPT‑5.'
+    })
+    expect(session?.messages).toEqual([
+      expect.objectContaining({ role: 'user', text: 'qual é o seu modelo ?' }),
+      expect.objectContaining({ role: 'assistant', text: 'Sou o Codex, baseado no GPT‑5.' })
+    ])
+  })
+
+  it('matches the nearest thread by cwd/start time and rejects unrelated terminal output', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gris-codex-state-'))
+    const cwd = '/tmp/gris/codex-running-worktree'
+    const sessionId = randomUUID()
+    const startedAt = '2026-07-10T17:04:01.744Z'
+    const { statePath } = await fixture(root, cwd, sessionId, startedAt)
+
+    const session = await resolveCodexSession(
+      { cwd, startedAt: '2026-07-10T17:04:00.000Z' },
+      { statePath }
+    )
+    expect(session?.sessionId).toBe(sessionId)
+    expect(codexSessionMatchesTerminal(session!, 'Codex is ready.')).toBe(false)
+    expect(
+      codexSessionMatchesTerminal(session!, '\u001b[2Jqual é o seu modelo ?\nSou o Codex')
+    ).toBe(true)
+  })
+
+  it('refuses an invalid provider id instead of querying an arbitrary thread', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gris-codex-state-'))
+    const cwd = '/tmp/gris/codex-invalid-id'
+    const { statePath } = await fixture(root, cwd, randomUUID(), '2026-07-10T17:04:01.744Z')
+
+    await expect(
+      resolveCodexSession(
+        { cwd, startedAt: '2026-07-10T17:04:01.744Z', providerSessionId: '../bad' },
+        { statePath }
+      )
+    ).resolves.toBeUndefined()
+  })
+})

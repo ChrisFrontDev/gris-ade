@@ -554,7 +554,11 @@ function ContextSurface({
             </div>
           )}
           {activeContext && activeTab?.kind === 'transcript' && (
-            <TranscriptTab sessionId={activeTab.sessionId} state={state} />
+            <TranscriptTab
+              sessionId={activeTab.sessionId}
+              state={state}
+              initialMode={activeTab.initialMode}
+            />
           )}
           {activeContext && activeTab?.kind === 'kanban' && (
             <div className="h-full overflow-y-auto p-4">

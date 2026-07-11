@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { appendFile, readFile, stat } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { AgentSessionRecord } from '../../src/shared/types'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
 import { replaceState, update } from '../../src/main/store'
+import { claudeProjectDirectory } from '../../src/main/agents/claudeSession'
 import {
   appendTranscriptChunk,
   listSessionHistory,
@@ -85,6 +87,172 @@ describe('agent session history', () => {
     const entry = (await listSessionHistory(1000)).find((s) => s.id === id)
     expect(entry?.hasTranscript).toBe(true)
     expect(entry?.transcriptBytes).toBe(transcript.sizeBytes)
+  })
+
+  it('returns a cleaned preview and recorded output-line count for history rows', async () => {
+    const id = randomUUID()
+    await recordSessionStart(makeRecord(id))
+    appendTranscriptChunk(id, '\u001b[32mAgent: Inspecting the workspace.\u001b[0m\n')
+    appendTranscriptChunk(id, 'Agent: The requested changes are complete.\n')
+    await recordSessionExit(id, 0)
+
+    const entry = (await listSessionHistory(1000)).find((session) => session.id === id)
+    expect(entry).toMatchObject({
+      outputLines: 2,
+      preview: 'Agent: The requested changes are complete.'
+    })
+  })
+
+  it('enriches Claude history and transcript reads from the provider JSONL', async () => {
+    const previousConfig = process.env.CLAUDE_CONFIG_DIR
+    const configDir = await mkdtemp(join(tmpdir(), 'gris-claude-config-'))
+    process.env.CLAUDE_CONFIG_DIR = configDir
+    try {
+      const id = randomUUID()
+      const providerSessionId = randomUUID()
+      const cwd = join(tmpdir(), `gris-worktree-${randomUUID()}`)
+      const startedAt = '2026-07-10T16:36:42.294Z'
+      const projectDir = claudeProjectDirectory(cwd, join(configDir, 'projects'))
+      await mkdir(projectDir, { recursive: true })
+      await writeFile(
+        join(projectDir, `${providerSessionId}.jsonl`),
+        [
+          JSON.stringify({
+            type: 'user',
+            uuid: 'user-message',
+            sessionId: providerSessionId,
+            cwd,
+            timestamp: '2026-07-10T16:36:43.196Z',
+            message: { content: 'which model are you?' }
+          }),
+          JSON.stringify({
+            type: 'ai-title',
+            sessionId: providerSessionId,
+            aiTitle: 'Identify current model'
+          }),
+          JSON.stringify({
+            type: 'assistant',
+            uuid: 'assistant-message',
+            sessionId: providerSessionId,
+            cwd,
+            timestamp: '2026-07-10T16:36:44.196Z',
+            message: { content: [{ type: 'text', text: "I'm Claude Opus 4.8." }] }
+          })
+        ].join('\n') + '\n',
+        'utf8'
+      )
+      await recordSessionStart({ ...makeRecord(id, startedAt), cwd })
+      appendTranscriptChunk(id, `Resume this session with: claude --resume ${providerSessionId}\n`)
+      await recordSessionExit(id, 0)
+
+      const entry = (await listSessionHistory(1000)).find((session) => session.id === id)
+      expect(entry).toMatchObject({
+        providerSessionId,
+        structuredTitle: 'Identify current model',
+        messageCount: 2,
+        hasStructuredTranscript: true,
+        preview: "Agent: I'm Claude Opus 4.8."
+      })
+      const transcript = await readTranscript(id)
+      expect(transcript.structured).toMatchObject({
+        provider: 'claude',
+        sessionId: providerSessionId,
+        title: 'Identify current model'
+      })
+      expect(transcript.structured?.messages.map((message) => message.role)).toEqual([
+        'user',
+        'assistant'
+      ])
+    } finally {
+      if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = previousConfig
+    }
+  })
+
+  it('enriches Codex history and transcript reads from the native thread database', async () => {
+    const previousHome = process.env.CODEX_HOME
+    const codexHome = await mkdtemp(join(tmpdir(), 'gris-codex-home-'))
+    process.env.CODEX_HOME = codexHome
+    try {
+      const id = randomUUID()
+      const providerSessionId = randomUUID()
+      const cwd = join(tmpdir(), `gris-codex-worktree-${randomUUID()}`)
+      const startedAt = '2026-07-10T17:04:01.310Z'
+      const rolloutPath = join(codexHome, `rollout-${providerSessionId}.jsonl`)
+      await writeFile(
+        rolloutPath,
+        [
+          JSON.stringify({
+            timestamp: '2026-07-10T17:04:01.744Z',
+            type: 'session_meta',
+            payload: { id: providerSessionId, session_id: providerSessionId, cwd }
+          }),
+          JSON.stringify({
+            timestamp: '2026-07-10T17:04:08.309Z',
+            type: 'event_msg',
+            payload: { type: 'user_message', message: 'qual é o seu modelo ?' }
+          }),
+          JSON.stringify({
+            timestamp: '2026-07-10T17:04:10.708Z',
+            type: 'event_msg',
+            payload: { type: 'agent_message', message: 'Sou o Codex, baseado no GPT‑5.' }
+          })
+        ].join('\n') + '\n',
+        'utf8'
+      )
+      const database = new DatabaseSync(join(codexHome, 'state_5.sqlite'))
+      database.exec(`
+        CREATE TABLE threads (
+          id TEXT PRIMARY KEY,
+          rollout_path TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          created_at_ms INTEGER,
+          cwd TEXT NOT NULL,
+          title TEXT NOT NULL
+        )
+      `)
+      const createdAtMs = new Date('2026-07-10T17:04:01.744Z').getTime()
+      database
+        .prepare(
+          'INSERT INTO threads (id, rollout_path, created_at, created_at_ms, cwd, title) VALUES (?, ?, ?, ?, ?, ?)'
+        )
+        .run(
+          providerSessionId,
+          rolloutPath,
+          Math.floor(createdAtMs / 1000),
+          createdAtMs,
+          cwd,
+          'qual é o seu modelo ?'
+        )
+      database.close()
+
+      await recordSessionStart({
+        ...makeRecord(id, startedAt),
+        agent: 'codex',
+        title: 'codex · feat-improve-agent-sessions (root)',
+        cwd
+      })
+      appendTranscriptChunk(id, '\u001b[2Jqual é o seu modelo ?\nSou o Codex, baseado no GPT‑5.\n')
+      await recordSessionExit(id, 0)
+
+      const entry = (await listSessionHistory(1000)).find((session) => session.id === id)
+      expect(entry).toMatchObject({
+        providerSessionId,
+        structuredTitle: 'qual é o seu modelo ?',
+        messageCount: 2,
+        hasStructuredTranscript: true,
+        preview: 'Agent: Sou o Codex, baseado no GPT‑5.'
+      })
+      const transcript = await readTranscript(id)
+      expect(transcript.structured).toMatchObject({
+        provider: 'codex',
+        sessionId: providerSessionId,
+        title: 'qual é o seu modelo ?'
+      })
+    } finally {
+      if (previousHome === undefined) delete process.env.CODEX_HOME
+      else process.env.CODEX_HOME = previousHome
+    }
   })
 
   it('stops recording at the write cap and leaves a truncation marker', async () => {

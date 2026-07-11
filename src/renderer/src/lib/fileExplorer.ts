@@ -12,3 +12,27 @@ export function creationParentPath(
   if (!selection) return fallbackRoot
   return selection.kind === 'dir' ? selection.path : (selection.parentPath ?? fallbackRoot)
 }
+
+export function pathIsWithin(path: string, root: string): boolean {
+  return path === root || path.startsWith(`${root}/`)
+}
+
+/** Move a path with a renamed file/folder while preserving its descendant suffix. */
+export function remapRenamedPath(path: string, oldPath: string, newPath: string): string {
+  return pathIsWithin(path, oldPath) ? `${newPath}${path.slice(oldPath.length)}` : path
+}
+
+export function explorerClipboardShortcut(input: {
+  key: string
+  metaKey: boolean
+  ctrlKey: boolean
+  editableTarget: boolean
+  hasSelection: boolean
+  hasClipboard: boolean
+}): 'copy' | 'paste' | undefined {
+  if (input.editableTarget || (!input.metaKey && !input.ctrlKey)) return undefined
+  const key = input.key.toLowerCase()
+  if (key === 'c' && input.hasSelection) return 'copy'
+  if (key === 'v' && input.hasClipboard) return 'paste'
+  return undefined
+}

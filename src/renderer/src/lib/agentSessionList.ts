@@ -7,6 +7,47 @@ import type {
 export interface AgentSessionListItem {
   session: AgentSessionRecord
   hasTranscript: boolean
+  transcriptBytes?: number
+  outputLines?: number
+  preview?: string
+  structuredTitle?: string
+  messageCount?: number
+  hasStructuredTranscript?: boolean
+}
+
+export type AgentAttentionGroup = 'needs-input' | 'working' | 'recent'
+
+/** Turn-level activity with a safe fallback for legacy session records. */
+export function agentSessionActivity(
+  session: AgentSessionRecord
+): NonNullable<AgentSessionRecord['activity']> {
+  if (session.status === 'exited') return 'finished'
+  return session.activity ?? 'working'
+}
+
+export function agentAttentionGroup(session: AgentSessionRecord): AgentAttentionGroup {
+  const activity = agentSessionActivity(session)
+  return activity === 'needs-input' ? 'needs-input' : activity === 'working' ? 'working' : 'recent'
+}
+
+export function agentNeedsInputCount(
+  sessions: AgentSessionRecord[],
+  workspaceId: string | undefined,
+  taskId?: string
+): number {
+  if (!workspaceId) return 0
+  return sessions.filter(
+    (session) =>
+      session.workspaceId === workspaceId &&
+      (taskId === undefined || session.taskId === taskId) &&
+      agentAttentionGroup(session) === 'needs-input'
+  ).length
+}
+
+const ATTENTION_RANK: Record<AgentAttentionGroup, number> = {
+  'needs-input': 0,
+  working: 1,
+  recent: 2
 }
 
 /** Live records own status; durable history supplies transcripts across restarts. */
@@ -27,23 +68,77 @@ export function scopedAgentSessions(
           ...session,
           title: session.title ?? durable?.title
         },
-        hasTranscript: durable?.hasTranscript ?? false
+        hasTranscript: durable?.hasTranscript ?? false,
+        transcriptBytes: durable?.transcriptBytes,
+        outputLines: durable?.outputLines,
+        preview: durable?.preview,
+        structuredTitle: durable?.structuredTitle,
+        messageCount: durable?.messageCount,
+        hasStructuredTranscript: durable?.hasStructuredTranscript
       }
     }),
     ...history
       .filter((entry) => !liveIds.has(entry.id))
-      .map((entry) => ({ session: entry, hasTranscript: entry.hasTranscript }))
+      .map((entry) => ({
+        session: entry,
+        hasTranscript: entry.hasTranscript,
+        transcriptBytes: entry.transcriptBytes,
+        outputLines: entry.outputLines,
+        preview: entry.preview,
+        structuredTitle: entry.structuredTitle,
+        messageCount: entry.messageCount,
+        hasStructuredTranscript: entry.hasStructuredTranscript
+      }))
   ]
     .filter(
       ({ session }) =>
         session.workspaceId === workspaceId && (taskId === undefined || session.taskId === taskId)
     )
     .sort((a, b) => {
-      if (a.session.status !== b.session.status) {
-        return a.session.status === 'running' ? -1 : 1
-      }
-      return b.session.startedAt.localeCompare(a.session.startedAt)
+      const attention =
+        ATTENTION_RANK[agentAttentionGroup(a.session)] -
+        ATTENTION_RANK[agentAttentionGroup(b.session)]
+      if (attention !== 0) return attention
+      const aTime = a.session.activityUpdatedAt ?? a.session.endedAt ?? a.session.startedAt
+      const bTime = b.session.activityUpdatedAt ?? b.session.endedAt ?? b.session.startedAt
+      return bTime.localeCompare(aTime)
     })
+}
+
+/** Card title favors a user/task concept over the agent's mechanical launch label. */
+export function agentSessionCardTitle(
+  session: AgentSessionRecord,
+  workspace?: WorkspaceRoot,
+  structuredTitle?: string
+): string {
+  if (structuredTitle?.trim()) return structuredTitle.trim()
+  const explicit = session.title?.trim()
+  if (explicit && !new RegExp(`^${session.agent}\\s*·`, 'i').test(explicit)) return explicit
+  const task = workspace?.tasks.find((candidate) => candidate.id === session.taskId)
+  return task?.title ?? agentSessionTitle(session, workspace)
+}
+
+export function agentSessionActivityLabel(
+  messageCount?: number,
+  outputLines?: number,
+  transcriptBytes?: number
+): string | undefined {
+  if (messageCount !== undefined) return `${messageCount} ${messageCount === 1 ? 'msg' : 'msgs'}`
+  if (outputLines !== undefined) return `${outputLines} ${outputLines === 1 ? 'line' : 'lines'}`
+  if (transcriptBytes === undefined) return undefined
+  return transcriptBytes < 1024
+    ? `${transcriptBytes} B`
+    : `${Math.max(1, Math.round(transcriptBytes / 1024))} KB`
+}
+
+export function relativeSessionTime(timestamp: string, now = Date.now()): string {
+  const delta = Math.max(0, now - new Date(timestamp).getTime())
+  const minutes = Math.floor(delta / 60_000)
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+  return `${Math.floor(hours / 24)}d ago`
 }
 
 /** Older history has no stored title, so reconstruct the same label spawn uses. */

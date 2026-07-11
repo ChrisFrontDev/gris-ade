@@ -12,6 +12,16 @@ vi.mock('../../src/main/terminal/shim', () => ({
   ensureShims: vi.fn(async () => {}),
   shimEnv: vi.fn(() => ({ PATH: '/shimmed' }))
 }))
+vi.mock('../../src/main/agents/activity', () => ({
+  startAgentActivityMonitor: vi.fn(async () => ({
+    env: { GRIS_ADE_AGENT_ACTIVITY_FILE: '/tmp/activity.jsonl' },
+    dispose: vi.fn()
+  }))
+}))
+vi.mock('../../src/main/agents/hooks', () => ({
+  ensureClaudeActivityPlugin: vi.fn(async () => '/gris/claude-plugin'),
+  codexActivityArgs: vi.fn(() => ['--dangerously-bypass-hook-trust', '-c', 'hooks=gris'])
+}))
 
 import { spawnAgent } from '../../src/main/agents/spawn'
 
@@ -82,16 +92,32 @@ describe('spawnAgent', () => {
         cwd: '/ws/worktrees/add-sso/svc-api',
         shell: 'claude',
         // bypass by default (user choice); settings deny rules still apply
-        args: ['--dangerously-skip-permissions']
+        args: [
+          '--dangerously-skip-permissions',
+          '--plugin-dir',
+          '/gris/claude-plugin'
+        ],
+        env: {
+          PATH: '/shimmed',
+          GRIS_ADE_AGENT_ACTIVITY_FILE: '/tmp/activity.jsonl'
+        }
       })
     )
     expect(getState().agentSessions[0]).toMatchObject({
       title: 'claude · svc-api',
+      cwd: '/ws/worktrees/add-sso/svc-api',
       taskId: 't1',
       repoId: 'r1',
       worktreeId: 'wt1',
+      activity: 'needs-input',
       status: 'running'
     })
+
+    const options = createPty.mock.calls[0][0] as {
+      onInput: (id: string, data: string) => void
+    }
+    options.onInput(result.id, '\r')
+    expect(getState().agentSessions[0].activity).toBe('working')
   })
 
   it('spawns at the task root when repoId is omitted', async () => {
@@ -103,7 +129,12 @@ describe('spawnAgent', () => {
       expect.objectContaining({
         cwd: '/ws/worktrees/add-sso/root',
         shell: 'codex',
-        args: ['--dangerously-bypass-approvals-and-sandbox']
+        args: [
+          '--dangerously-bypass-approvals-and-sandbox',
+          '--dangerously-bypass-hook-trust',
+          '-c',
+          'hooks=gris'
+        ]
       })
     )
     const session = getState().agentSessions[0]
@@ -111,8 +142,10 @@ describe('spawnAgent', () => {
     expect(session.worktreeId).toBeUndefined()
     expect(session).toMatchObject({
       title: 'codex · add-sso (root)',
+      cwd: '/ws/worktrees/add-sso/root',
       taskId: 't1',
       agent: 'codex',
+      activity: 'needs-input',
       status: 'running'
     })
   })

@@ -1,5 +1,16 @@
-import { mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import {
+  cp,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile
+} from 'node:fs/promises'
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import type { WorkspaceRoot } from '@shared/types'
 import { runGit } from '../git/exec'
 import { nearestGitDir, resolveOwner } from './ownership'
@@ -82,6 +93,38 @@ function containsPath(root: string, candidate: string): boolean {
   return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
 }
 
+function writableRootPaths(workspace: WorkspaceRoot): string[] {
+  return [
+    workspace.path,
+    ...workspace.tasks.flatMap((task) => task.worktrees.map((worktree) => worktree.path))
+  ]
+}
+
+function protectedRootPaths(workspace: WorkspaceRoot): string[] {
+  return [
+    workspace.path,
+    ...workspace.repos.map((repo) => repo.path),
+    ...workspace.detectedUnregistered.map((repo) => repo.path),
+    ...workspace.tasks.flatMap((task) => task.worktrees.map((worktree) => worktree.path))
+  ]
+}
+
+async function authorizeParent(workspaces: WorkspaceRoot[], parentPath: string): Promise<string> {
+  const resolvedParent = await realpath(parentPath)
+  const writableRoots = workspaces.flatMap(writableRootPaths)
+  const allowed = await Promise.all(
+    writableRoots.map(async (root) => {
+      const resolvedRoot = await realpath(root).catch(() => undefined)
+      return resolvedRoot ? containsPath(resolvedRoot, resolvedParent) : false
+    })
+  ).then((checks) => checks.some(Boolean))
+
+  if (!allowed) {
+    throw new Error('Refusing to mutate outside registered workspaces and worktrees')
+  }
+  return resolvedParent
+}
+
 function validateEntryName(name: string): void {
   if (
     name === '' ||
@@ -102,22 +145,7 @@ export async function createEntry(
   kind: 'file' | 'dir'
 ): Promise<{ path: string; kind: 'file' | 'dir' }> {
   validateEntryName(name)
-
-  const resolvedParent = await realpath(parentPath)
-  const writableRoots = workspaces.flatMap((workspace) => [
-    workspace.path,
-    ...workspace.tasks.flatMap((task) => task.worktrees.map((worktree) => worktree.path))
-  ])
-  const insideRegisteredWorkspace = await Promise.all(
-    writableRoots.map(async (root) => {
-      const resolvedRoot = await realpath(root).catch(() => undefined)
-      return resolvedRoot ? containsPath(resolvedRoot, resolvedParent) : false
-    })
-  ).then((checks) => checks.some(Boolean))
-
-  if (!insideRegisteredWorkspace) {
-    throw new Error('Refusing to create outside registered workspaces and worktrees')
-  }
+  await authorizeParent(workspaces, parentPath)
 
   const path = join(parentPath, name)
   try {
@@ -130,6 +158,120 @@ export async function createEntry(
     throw error
   }
   return { path, kind }
+}
+
+async function mutableEntry(
+  workspace: WorkspaceRoot,
+  path: string
+): Promise<{ kind: 'file' | 'dir'; parentPath: string; resolvedPath: string }> {
+  const parentPath = dirname(path)
+  const resolvedParent = await authorizeParent([workspace], parentPath)
+  const info = await lstat(path)
+  const comparablePath = info.isSymbolicLink() ? join(resolvedParent, basename(path)) : await realpath(path)
+
+  const protectedRoots = await Promise.all(
+    protectedRootPaths(workspace).map((root) => realpath(root).catch(() => undefined))
+  )
+  if (
+    protectedRoots.some(
+      (protectedRoot) => protectedRoot && containsPath(comparablePath, protectedRoot)
+    )
+  ) {
+    throw new Error(
+      'Refusing to copy, rename, or delete a workspace, repository, worktree, or containing folder'
+    )
+  }
+
+  return { kind: info.isDirectory() ? 'dir' : 'file', parentPath, resolvedPath: comparablePath }
+}
+
+/** Rename one entry in place without replacing an existing sibling. */
+export async function renameEntry(
+  workspace: WorkspaceRoot,
+  path: string,
+  name: string
+): Promise<{ oldPath: string; path: string; kind: 'file' | 'dir' }> {
+  validateEntryName(name)
+  const entry = await mutableEntry(workspace, path)
+  const nextPath = join(entry.parentPath, name)
+  if (nextPath === path) return { oldPath: path, path, kind: entry.kind }
+
+  const sourceInfo = await lstat(path)
+  const collision = await lstat(nextPath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (collision && (collision.dev !== sourceInfo.dev || collision.ino !== sourceInfo.ino)) {
+    throw new Error(`An entry named “${name}” already exists`)
+  }
+
+  await rename(path, nextPath)
+  return { oldPath: path, path: nextPath, kind: entry.kind }
+}
+
+/** Permanently delete one ordinary file or directory after renderer confirmation. */
+export async function deleteEntry(
+  workspace: WorkspaceRoot,
+  path: string
+): Promise<{ path: string; kind: 'file' | 'dir' }> {
+  const entry = await mutableEntry(workspace, path)
+  await rm(path, { recursive: entry.kind === 'dir', force: false })
+  return { path, kind: entry.kind }
+}
+
+function copyName(name: string, kind: 'file' | 'dir', sequence: number): string {
+  const suffix = sequence === 1 ? ' copy' : ` copy ${sequence}`
+  if (kind === 'dir') return `${name}${suffix}`
+  const extension = extname(name)
+  const stem = extension ? name.slice(0, -extension.length) : name
+  return `${stem}${suffix}${extension}`
+}
+
+async function availableCopyPath(
+  parentPath: string,
+  originalName: string,
+  kind: 'file' | 'dir'
+): Promise<string> {
+  const original = join(parentPath, originalName)
+  const exists = async (path: string): Promise<boolean> =>
+    lstat(path).then(
+      () => true,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return false
+        throw error
+      }
+    )
+  if (!(await exists(original))) return original
+
+  for (let sequence = 1; sequence <= 10_000; sequence++) {
+    const candidate = join(parentPath, copyName(originalName, kind, sequence))
+    if (!(await exists(candidate))) return candidate
+  }
+  throw new Error(`Unable to find an available copy name for “${originalName}”`)
+}
+
+/** Recursively copy one ordinary entry, choosing a non-overwriting destination name. */
+export async function copyEntry(
+  sourceWorkspace: WorkspaceRoot,
+  destinationWorkspace: WorkspaceRoot,
+  sourcePath: string,
+  parentPath: string
+): Promise<{ sourcePath: string; path: string; name: string; kind: 'file' | 'dir' }> {
+  const source = await mutableEntry(sourceWorkspace, sourcePath)
+  const resolvedDestinationParent = await authorizeParent([destinationWorkspace], parentPath)
+  if (source.kind === 'dir' && containsPath(source.resolvedPath, resolvedDestinationParent)) {
+    throw new Error('Cannot copy a folder into itself or one of its descendants')
+  }
+
+  const path = await availableCopyPath(parentPath, basename(sourcePath), source.kind)
+  await cp(sourcePath, path, {
+    recursive: source.kind === 'dir',
+    force: false,
+    errorOnExist: true,
+    preserveTimestamps: true,
+    verbatimSymlinks: true
+  })
+  return { sourcePath, path, name: basename(path), kind: source.kind }
 }
 
 const SEARCH_SKIP = new Set(['node_modules', '.git', 'dist', 'out', 'build', 'tmp', '.venv', 'venv'])
