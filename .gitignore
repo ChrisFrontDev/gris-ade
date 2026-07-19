@@ -5,3 +5,6 @@ dist/
 .DS_Store
 worktrees/
 artifacts/
+.claude/
+.codex/
+.kimi
