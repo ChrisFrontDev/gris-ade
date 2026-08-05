@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Gris ADE is a macOS-focused Electron development environment for running AI coding agents across one or more explicitly registered Git repositories. A task can create or attach a coordinated set of worktrees, launch Claude or Codex in a scoped PTY, review changes per repository, and safely clean up the task.
+Gris ADE is a macOS-focused Electron development environment for running AI coding agents across one or more explicitly registered Git repositories. Agents can work directly in the live Primary checkouts or inside a task's coordinated worktrees. Both modes provide scoped PTYs, per-repository review, audited remote operations, durable history, and resume; task mode additionally owns worktree creation and cleanup.
 
 The architecture prioritizes repository-boundary correctness, explicit destructive actions, and a narrow renderer-to-host trust boundary.
 
@@ -70,7 +70,7 @@ Key UI areas are:
 
 ## State model
 
-`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data.
+`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data. New managed-agent records carry a discriminated `AgentScope` (`primary` or `task`); the optional legacy `taskId` field is read only for durable history compatibility.
 
 Durable configuration and records are persisted as JSON under Electron's user-data directory. Writes use a temporary file followed by atomic rename. Git status, agent sessions, approvals, usage, violations, and recent command/test data are transient and re-derived after restart.
 
@@ -104,13 +104,13 @@ Renaming a file or folder remaps every descendant editor tab to its new disk pat
 
 ## Agent session sidebar
 
-`uiStore.rightPanel` selects Files, Git, or Agents. Opening Agents gives the panel at least 320 px so its title and action cluster remain usable, while later manual resizing is still honored. `AgentPanel` follows the current context: a selected task shows only its sessions; Primary shows all sessions for the active workspace. `agentSessionList.ts` merges transient live records with the durable JSONL history by session ID. Live state owns process/activity status, history supplies transcript availability and presentation metadata, and sessions sort by attention before recency.
+`uiStore.rightPanel` selects Files, Git, or Agents. Opening Agents gives the panel at least 320 px so its title and action cluster remain usable, while later manual resizing is still honored. `AgentPanel` follows the current context: a selected task shows only its sessions; Primary shows all sessions for the active workspace, with all/Primary/tasks filtering and a context chip on every row. Claude and Codex can launch at the current context root from this panel, while the Primary sidebar and command launcher also expose workspace-root and per-repository launches. `agentSessionList.ts` merges transient live records with the durable JSONL history by session ID. Live state owns process/activity status, history supplies transcript availability and presentation metadata, and sessions sort by attention before recency.
 
 Live records separate PTY process state from turn-level attention. `status` remains `running`/`exited`; optional `activity` is `working`, `needs-input`, or `finished`. New interactive sessions begin at `needs-input`, prompt submission moves them to `working`, provider permission/elicitation events move them to `needs-input`, and provider stop events move them to `finished` while leaving the terminal process alive. Exit always finalizes the activity as `finished`. Timestamped activity mutations reject delayed hook events and all post-exit updates.
 
 Lifecycle capture is injected only into Gris-launched processes and never edits provider-owned global or project configuration. Claude receives a Gris-owned runtime plugin under Electron `userData` through `--plugin-dir`. Codex receives additive session-layer lifecycle hooks through CLI config overrides plus a one-invocation hook trust bypass. Both call the generated `gris-agent-status` PATH shim, which validates the activity and appends one JSONL event to an isolated per-launch file. `activity.ts` watches that file and applies events to the matching live record. A PTY input callback provides a conservative `working` fallback when Enter submits input; when provider hooks are disabled by policy, Gris does not guess that a quiet process has finished.
 
-New launches store the spawn label as `AgentSessionRecord.title` and write it into the durable start event. The field remains optional so pre-title history is compatible; the renderer reconstructs the same agent/repository or agent/task-root label for older records. A mechanical launch title is promoted to the task's human title when one exists; an explicit custom title remains authoritative. `agent:spawn` also accepts an optional validated provider session ID for the Orca-style `Resume in Worktree` action. Claude receives `--resume <id>` and Codex receives `resume <id>` after the normal scoped safety/activity arguments; the resumed launch remains a distinct Gris PTY record while retaining the provider conversation identity.
+New launches store their `AgentScope` and spawn label in the durable start event. Primary repository labels include `Primary`; task labels retain the task/worktree language. The title field remains optional so pre-title history is compatible, and a legacy `taskId` is normalized to task scope when reading old records. `agent:spawn` also accepts an optional validated provider session ID for context-aware resume. Claude receives `--resume <id>` and Codex receives `resume <id>` after the normal scoped safety/activity arguments; the resumed launch returns to its original Primary checkout or active task worktree as a distinct Gris PTY record while retaining the provider conversation identity.
 
 `claudeSession.ts` is the provider-native adapter for Claude Code. It locates `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`, parses only user/assistant text plus `ai-title`, ignores tool results and sidechains, and caches documents by file size/mtime. Exited sessions use Claude's resume ID from the ANSI tail when available. Running/legacy sessions may match by launch CWD and nearest timestamp, but Gris accepts that weaker match only when normalized provider conversation text is also present in the PTY capture; simultaneous empty launches therefore cannot claim another session's conversation. New starts persist their launch CWD, and exit events persist matched provider ID, title, message count, transcript availability, and preview. Legacy records derive CWD from their still-registered task/worktree topology.
 
@@ -130,9 +130,9 @@ Ownership resolution uses the nearest repository root, preventing a parent repos
 
 ## Git and agent safety model
 
-All application Git effects go through `src/main/git/exec.ts` and repository-level locking. Renderer actions identify a `GitTarget` (`workspaceId`, `repoId`, optional `worktreeId`); the main process resolves the real checkout path.
+All application Git effects go through `src/main/git/exec.ts` and repository-level locking. Renderer actions identify a `GitTarget` (`workspaceId`, `repoId`, optional `worktreeId`); the main process resolves the real checkout path. The shared context-review projection derives Primary targets only from registered repositories and task targets only from ready recorded worktrees.
 
-Agent PTYs receive a shimmed `PATH`. The Git/`gh` shims audit commands and gate remote-affecting operations. Explicit user approval reruns a blocked operation through the audited path. An audit bridge also records application-initiated Git mutations.
+Agent PTYs receive a shimmed `PATH`. The Git/`gh` shims audit commands and gate remote-affecting operations. Task audit paths retain their historical task IDs; Primary audit and shim state is isolated per workspace. Explicit user approval reruns a blocked operation once through the same context's audited path after revalidating that its CWD is an allowed Primary root or task root/worktree. An audit bridge also records application-initiated Git mutations.
 
 ## Cleanup architecture
 
@@ -150,6 +150,7 @@ The full `CleanupDialog` exposes per-worktree choices. The task ellipsis is a sh
 - Pure transformations and parsing use fast Vitest unit tests.
 - Tab close selection, drop-region calculation, grid insertion order, and shortcut recognition have focused pure tests.
 - Context-layout tests cover task-to-task, task-to-primary, cross-workspace isolation, exact restoration, and late async tab routing.
+- Primary-mode tests cover managed workspace/repository launches, context-aware resume/history, isolated audit approvals, Mission Control routing, and multi-repository review against real Git fixtures.
 - File-explorer tests cover filename-to-icon classification, toolbar/paste target selection, clipboard shortcut routing, exclusive entry creation, recursive file/folder copy, collision suffixes, cross-workspace paste, descendant-loop rejection, rename collisions/content preservation, recursive delete, protected roots, traversal/symlink escape rejection, external recorded-worktree writes, clipboard lifecycle, and open-editor path reconciliation.
 - Agent-session tests cover task/workspace scoping, live/history precedence, attention ordering, stale/post-exit lifecycle rejection, the real generated hook shim, provider hook configuration, provider-title priority, message-count activity, Claude JSONL parsing, Codex SQLite/rollout parsing, exact-ID and guarded time/CWD matching, structured IPC reads, and alternate-screen replay fallback. Codex fixtures use a real temporary SQLite database rather than a mocked query layer.
 - Git and worktree behavior uses temporary repositories in `tests/fixtures/makeFixture.ts`.

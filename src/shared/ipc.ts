@@ -1,4 +1,5 @@
 import type {
+  AgentScope,
   AgentSessionHistoryEntry,
   AgentSessionTranscript,
   AppState,
@@ -120,15 +121,15 @@ export interface Actions {
     req: { workspaceId: string; repoId?: string; taskId?: string }
     res: { id: string; cwd: string; label: string }
   }
-  /** Launch an agent CLI inside a task PTY (shimmed PATH, audited).
-   *  repoId omitted = launch at the task's effective root (multi-repo scope). */
+  /** Launch an agent CLI inside Primary or a task PTY (shimmed PATH, audited).
+   *  repoId omitted = launch at the selected context root (multi-repo scope). */
   'agent:spawn': {
     req: {
       workspaceId: string
-      taskId: string
+      scope: AgentScope
       repoId?: string
       agent: 'claude' | 'codex'
-      /** Provider-native conversation to resume inside the same task scope. */
+      /** Provider-native conversation to resume inside the same working scope. */
       resumeSessionId?: string
     }
     res: { id: string; cwd: string; label: string }
@@ -145,12 +146,16 @@ export interface Actions {
   }
   /** Remote git operations the shim blocked for this task (pending approval). */
   'agent:blockedOps': {
-    req: { taskId: string }
+    req: { workspaceId: string; scope: AgentScope }
     res: { ops: Array<{ ts: string; command: string; cwd: string }> }
   }
   /** Approve one blocked operation: re-run it once through the audited shim. */
   'agent:approveRemote': {
-    req: { workspaceId: string; taskId: string; op: { ts: string; command: string; cwd: string } }
+    req: {
+      workspaceId: string
+      scope: AgentScope
+      op: { ts: string; command: string; cwd: string }
+    }
     res: { exitCode: number | null }
   }
 
@@ -213,16 +218,17 @@ export interface Actions {
     res: { results: Array<{ name: string; path: string; relPath: string }> }
   }
 
-  /** Changed files for every ready worktree of a task, grouped per repo.
-   *  baseOverrides (worktreeId → ref) compares against a different ref
-   *  without changing the worktree's recorded base. */
-  'diff:task': {
-    req: { workspaceId: string; taskId: string; baseOverrides?: Record<string, string> }
+  /** Changed files for Primary checkouts or every ready worktree of a task,
+   * grouped per repo. baseOverrides uses the response overrideKey. */
+  'diff:context': {
+    req: { workspaceId: string; scope: AgentScope; baseOverrides?: Record<string, string> }
     res: {
       repos: Array<{
         repoId: string
         repoName: string
-        worktreeId: string
+        target: GitTarget
+        overrideKey: string
+        recordedBase: string
         files: Array<{
           path: string
           status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
@@ -235,11 +241,9 @@ export interface Actions {
   /** Before/after contents of one file for the Monaco diff editor. */
   'diff:file': {
     req: {
-      workspaceId: string
-      taskId: string
-      worktreeId: string
+      target: GitTarget
       path: string
-      baseRef?: string
+      baseRef: string
     }
     res: { before: string; after: string; binary: boolean }
   }

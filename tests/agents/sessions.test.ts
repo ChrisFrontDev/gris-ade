@@ -11,7 +11,7 @@ function spawn(id: string): void {
   registerAgentSession({
     id,
     workspaceId: 'ws',
-    taskId: 'task',
+    scope: { kind: 'task', taskId: 'task' },
     repoId: 'repo',
     worktreeId: 'wt',
     agent: 'claude'

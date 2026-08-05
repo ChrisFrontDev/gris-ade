@@ -1,0 +1,33 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+
+function rendererSource(file: string): string {
+  return readFileSync(new URL(`../../src/renderer/src/${file}`, import.meta.url), 'utf8')
+}
+
+describe('first-class Primary renderer surfaces', () => {
+  it('offers managed agents from the Primary sidebar, launcher, and Agents panel', () => {
+    const sidebar = rendererSource('components/Sidebar.tsx')
+    const launcher = rendererSource('components/CommandMenu.tsx')
+    const panel = rendererSource('components/AgentPanel.tsx')
+
+    expect(sidebar).toContain("onSpawnAgent({ kind: 'primary' }")
+    expect(launcher).toContain("{ kind: 'primary' } as const")
+    expect(launcher).toContain('Primary · workspace root')
+    expect(panel).toContain(": { kind: 'primary' }")
+    expect(panel).toContain('Launch Claude or Codex here')
+    expect(panel).not.toContain('Launch Claude or Codex from a task worktree.')
+  })
+
+  it('makes the live-checkout state and Primary review visible without a launch gate', () => {
+    const sidebar = rendererSource('components/Sidebar.tsx')
+    const status = rendererSource('components/StatusBar.tsx')
+    const launcher = rendererSource('components/CommandMenu.tsx')
+    const panel = rendererSource('components/AgentPanel.tsx')
+
+    expect(sidebar).toContain("openReviewTab(workspace.id, undefined, 'review · Primary')")
+    expect(status).toContain('PRIMARY · LIVE CHECKOUT')
+    expect(launcher).not.toContain('confirm(')
+    expect(panel).not.toContain('confirm(')
+  })
+})

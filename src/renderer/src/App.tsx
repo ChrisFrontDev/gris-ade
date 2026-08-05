@@ -538,10 +538,14 @@ function ContextSurface({
               <WorkspaceView workspace={workspace} state={state} />
             </div>
           )}
-          {activeContext && activeTab?.kind === 'review' && task && (
+          {activeContext && activeTab?.kind === 'review' && (
             <ReviewView
               workspace={workspace}
-              task={task}
+              scope={
+                activeTab.taskId
+                  ? { kind: 'task', taskId: activeTab.taskId }
+                  : { kind: 'primary' }
+              }
               onClose={() => closeTab(activeTab.id)}
             />
           )}

@@ -9,7 +9,7 @@ import {
   Settings2,
   SquareKanban
 } from 'lucide-react'
-import type { AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
+import type { AgentScope, AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import {
@@ -255,8 +255,8 @@ function WorkspaceSection({
     setNodeOverrides((prev) => ({ ...prev, [key]: !isNodeOpen(key) }))
 
   /** make a task (or, with undefined, the primary checkouts) the working context */
-  function selectContext(taskId?: string): void {
-    void window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
+  async function selectContext(taskId?: string): Promise<void> {
+    await window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
   }
 
   async function openScopedTerminal(
@@ -273,17 +273,17 @@ function WorkspaceSection({
   }
 
   async function spawnAgent(
-    taskId: string,
-    // repoId omitted = launch at the task's effective root
+    scope: AgentScope,
+    // repoId omitted = launch at the selected context root
     repoId: string | undefined,
     repoName: string | undefined,
     agent: 'claude' | 'codex'
   ): Promise<void> {
-    // launching an agent pulls its task into focus
-    void window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
+    const taskId = scope.kind === 'task' ? scope.taskId : undefined
+    await window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
     const session = await window.gris.invoke('agent:spawn', {
       workspaceId: workspace.id,
-      taskId,
+      scope,
       repoId,
       agent
     })
@@ -353,6 +353,7 @@ function WorkspaceSection({
             onToggle={() => toggleNode(`primary:${workspace.id}`)}
             onSelect={() => selectContext(undefined)}
             onOpenTerminal={openScopedTerminal}
+            onSpawnAgent={spawnAgent}
           />
 
           {activeTasks.map((task) => (
@@ -384,7 +385,8 @@ function PrimaryGroup({
   open,
   onToggle,
   onSelect,
-  onOpenTerminal
+  onOpenTerminal,
+  onSpawnAgent
 }: {
   workspace: WorkspaceRoot
   state: AppState
@@ -394,6 +396,12 @@ function PrimaryGroup({
   onToggle: () => void
   onSelect: () => void
   onOpenTerminal: (repoId: string, repoName: string) => Promise<void>
+  onSpawnAgent: (
+    scope: AgentScope,
+    repoId: string | undefined,
+    repoName: string | undefined,
+    agent: 'claude' | 'codex'
+  ) => Promise<void>
 }): React.JSX.Element {
   const [showDetected, setShowDetected] = useState(false)
   const [openMenu, setOpenMenu] = useState<{ path: string; anchor: DOMRect } | null>(null)
@@ -403,13 +411,22 @@ function PrimaryGroup({
 
   return (
     <div className="mb-0.5">
-      <button
+      <div
+        role="button"
+        tabIndex={0}
         className={cn(
-          'flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left',
+          'group flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left',
           selected ? 'bg-accent' : 'hover:bg-accent/60'
         )}
         title="the repos' main checkouts — click to make this the working context"
         onClick={() => (selected ? onToggle() : onSelect())}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            if (selected) onToggle()
+            else onSelect()
+          }
+        }}
       >
         <span
           className={cn(
@@ -431,7 +448,35 @@ function PrimaryGroup({
             {dirtyCount}
           </span>
         )}
-      </button>
+        <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
+          {(['claude', 'codex'] as const).map((agent) => (
+            <button
+              key={agent}
+              className="rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              title={`Start ${agent} in Primary at the workspace root\n${workspace.path}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                void onSpawnAgent({ kind: 'primary' }, undefined, undefined, agent)
+              }}
+            >
+              <span className="inline-flex items-center gap-1">
+                <AgentLogo agent={agent} size={9} /> {agent}
+              </span>
+            </button>
+          ))}
+          <button
+            className="rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            title="Review changes across Primary checkouts"
+            onClick={(event) => {
+              event.stopPropagation()
+              onSelect()
+              openReviewTab(workspace.id, undefined, 'review · Primary')
+            }}
+          >
+            review
+          </button>
+        </span>
+      </div>
 
       {open && (
         <div className="ml-4 border-l border-border/40 pl-1.5">
@@ -464,8 +509,21 @@ function PrimaryGroup({
                     title="dirty"
                   />
                 )}
-                <span className="ml-auto hidden font-mono text-[10px] text-muted-foreground group-hover:inline">
-                  {repo.role}
+                <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
+                  {(['claude', 'codex'] as const).map((agent) => (
+                    <button
+                      key={agent}
+                      className="rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                      title={`Start ${agent} in the Primary checkout\n${repo.path}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void onSpawnAgent({ kind: 'primary' }, repo.id, repo.name, agent)
+                      }}
+                    >
+                      <AgentLogo agent={agent} size={9} />
+                    </button>
+                  ))}
+                  <span className="font-mono text-[10px] text-muted-foreground">{repo.role}</span>
                 </span>
                 <button
                   className="hidden shrink-0 rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover:inline"
@@ -583,7 +641,7 @@ function TaskNode({
   onSelect: () => void
   onOpenTerminal: (repoId: string, repoName: string, taskId?: string) => Promise<void>
   onSpawnAgent: (
-    taskId: string,
+    scope: AgentScope,
     repoId: string | undefined,
     repoName: string | undefined,
     agent: 'claude' | 'codex'
@@ -643,7 +701,7 @@ function TaskNode({
                 }
                 onClick={(e) => {
                   e.stopPropagation()
-                  void onSpawnAgent(task.id, undefined, undefined, agent)
+                  void onSpawnAgent({ kind: 'task', taskId: task.id }, undefined, undefined, agent)
                 }}
               >
                 <span className="inline-flex items-center gap-1">
@@ -728,7 +786,12 @@ function TaskNode({
                         }
                         onClick={(e) => {
                           e.stopPropagation()
-                          void onSpawnAgent(task.id, worktree.repoId, repoName, agent)
+                            void onSpawnAgent(
+                              { kind: 'task', taskId: task.id },
+                              worktree.repoId,
+                              repoName,
+                              agent
+                            )
                         }}
                       >
                         <span className="inline-flex items-center gap-1">

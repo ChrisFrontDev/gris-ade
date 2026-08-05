@@ -6,7 +6,15 @@ import type {
   PendingRemoteOp,
   WorkspaceRoot
 } from '@shared/types'
+import { agentSessionScope } from '@shared/agentScope'
 import { cn, plural } from '@/lib/utils'
+import { agentSessionContextLabel } from '@/lib/agentSessionList'
+import {
+  collectAttention,
+  rankAttention,
+  resolveAttentionDestination,
+  type AttentionItem
+} from '@/lib/missionControl'
 import { repoColor } from '@/lib/repoHue'
 import { activateTab, openGitPanel, openReviewTab, openTranscriptTab, useUi } from '../uiStore'
 import { AgentLogo } from '../components/AgentLogo'
@@ -16,45 +24,6 @@ const GIT_REFRESH_MS = 10_000
 
 /** short form of an id whose owning record no longer exists */
 const shortId = (id: string): string => `#${id.slice(0, 8)}`
-
-/** One row of the needs-attention feed. */
-export interface AttentionItem {
-  key: string
-  kind:
-    | 'approval'
-    | 'conflicts'
-    | 'setup-failed'
-    | 'agent-failed'
-    | 'tests-failed'
-    | 'violation'
-    | 'unpushed'
-    | 'dirty'
-  workspaceName: string
-  title: string
-  detail?: string
-}
-
-/**
- * Ordering/severity policy of the needs-attention feed — a product
- * decision, not a technical one: what should the user see FIRST when they
- * open Mission Control? Default: blocking items (an agent is waiting) over
- * broken items over risky items over housekeeping; ties keep insertion
- * order (workspace order).
- */
-const KIND_PRIORITY: Record<AttentionItem['kind'], number> = {
-  approval: 0, // an agent is blocked waiting on a human
-  conflicts: 1, // work is stuck until resolved
-  'setup-failed': 2, // task can't proceed on this repo
-  'agent-failed': 3, // finished wrong — result needs a look
-  'tests-failed': 4,
-  violation: 5, // governance flag — informational but serious
-  unpushed: 6, // committed work not on the remote
-  dirty: 7 // uncommitted local changes
-}
-
-export function rankAttention(items: AttentionItem[]): AttentionItem[] {
-  return [...items].sort((a, b) => KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind])
-}
 
 /** Every jump selects the right working context first: a task, or primary. */
 async function jumpToContext(workspaceId: string, taskId?: string): Promise<void> {
@@ -114,7 +83,7 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
     try {
       await window.gris.invoke('agent:approveRemote', {
         workspaceId: op.workspaceId,
-        taskId: op.taskId,
+        scope: op.scope,
         op: { ts: op.ts, command: op.command, cwd: op.cwd }
       })
     } finally {
@@ -145,7 +114,11 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
           <ul className="space-y-1">
             {state.pendingRemoteOps.map((op) => {
               const ws = wsById.get(op.workspaceId)
-              const task = ws?.tasks.find((t) => t.id === op.taskId)
+              const opScope = op.scope
+              const task =
+                opScope.kind === 'task'
+                  ? ws?.tasks.find((candidate) => candidate.id === opScope.taskId)
+                  : undefined
               return (
                 <li
                   key={op.ts + op.command}
@@ -154,7 +127,7 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
                   <Chip variant="pending">approval</Chip>
                   <span className="truncate font-mono">{op.command}</span>
                   <span className="truncate text-muted-foreground">
-                    {ws?.name ?? '?'} · {task?.slug ?? op.taskId}
+                    {ws?.name ?? '?'} · {opScope.kind === 'primary' ? 'Primary' : (task?.slug ?? opScope.taskId)}
                   </span>
                   <button
                     className="ml-auto shrink-0 rounded bg-amber-500/90 px-2 py-0.5 text-[11px] font-medium text-black hover:bg-amber-400 disabled:opacity-40"
@@ -228,7 +201,7 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
             .slice(0, 50)
           return merged.length === 0 ? (
             <p className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
-              No agents have run yet. Launch one from a task's worktree row.
+              No agents have run yet. Launch one from Primary, a task, or the command launcher.
             </p>
           ) : (
             <ul className="space-y-1">
@@ -245,6 +218,57 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
             </ul>
           )
         })()}
+      </section>
+
+      <section>
+        <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          Primary checkouts
+        </h3>
+        <ul className="space-y-1">
+          {state.workspaces.map((workspace) => {
+            const statuses = workspace.repos
+              .map((repo) => state.gitStatus[repo.id])
+              .filter((status) => status !== undefined)
+            const dirty = statuses.filter((status) => status.dirty).length
+            const ahead = statuses.reduce((count, status) => count + status.ahead, 0)
+            const conflicts = statuses.reduce(
+              (count, status) => count + status.conflicted.length,
+              0
+            )
+            return (
+              <li
+                key={workspace.id}
+                className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs"
+              >
+                <span className="font-medium">{workspace.name}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {plural(workspace.repos.length, 'repo')}
+                  {dirty > 0 && ` · ${dirty} dirty`}
+                  {ahead > 0 && ` · ${ahead} ahead`}
+                  {conflicts > 0 && ` · ${conflicts} conflicted`}
+                </span>
+                <div className="ml-auto flex gap-1.5">
+                  <button
+                    className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-accent"
+                    onClick={() =>
+                      void jumpToContext(workspace.id).then(() =>
+                        openReviewTab(workspace.id, undefined, 'review · Primary')
+                      )
+                    }
+                  >
+                    review
+                  </button>
+                  <button
+                    className="rounded border border-border px-2 py-0.5 text-[11px] hover:bg-accent"
+                    onClick={() => void jumpToContext(workspace.id)}
+                  >
+                    select
+                  </button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
       </section>
 
       {/* tasks board */}
@@ -312,169 +336,49 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
   )
 }
 
-/** derive the feed from AppState — everything here already exists in state */
-function collectAttention(state: AppState): AttentionItem[] {
-  const items: AttentionItem[] = []
-  for (const ws of state.workspaces) {
-    for (const task of ws.tasks) {
-      if (task.status !== 'active') continue
-      for (const wt of task.worktrees) {
-        const repoName = ws.repos.find((r) => r.id === wt.repoId)?.name ?? wt.repoId
-        if (wt.setupState === 'failed') {
-          items.push({
-            key: `setup:${wt.id}`,
-            kind: 'setup-failed',
-            workspaceName: ws.name,
-            title: `${task.slug} · ${repoName} worktree failed`,
-            detail: wt.setupError
-          })
-        }
-        const wtStatus = state.worktreeGitStatus[wt.id]
-        if (wtStatus?.conflicted.length) {
-          items.push({
-            key: `conflict:${wt.id}`,
-            kind: 'conflicts',
-            workspaceName: ws.name,
-            title: `${task.slug} · ${repoName}: ${plural(wtStatus.conflicted.length, 'conflicted file')}`
-          })
-        } else if (wtStatus && wtStatus.ahead > 0) {
-          items.push({
-            key: `unpushed:${wt.id}`,
-            kind: 'unpushed',
-            workspaceName: ws.name,
-            title: `${task.slug} · ${repoName}: ${plural(wtStatus.ahead, 'commit')} not pushed`
-          })
-        } else if (wtStatus?.dirty) {
-          items.push({
-            key: `dirty:${wt.id}`,
-            kind: 'dirty',
-            workspaceName: ws.name,
-            title: `${task.slug} · ${repoName}: uncommitted changes`
-          })
-        }
-      }
-    }
-    for (const repo of ws.repos) {
-      if (state.testStatus[repo.id] === 'failed') {
-        items.push({
-          key: `tests:${repo.id}`,
-          kind: 'tests-failed',
-          workspaceName: ws.name,
-          title: `${repo.name}: tests failing`
-        })
-      }
-      const status = state.gitStatus[repo.id]
-      if (status && status.ahead > 0) {
-        items.push({
-          key: `unpushed:${repo.id}`,
-          kind: 'unpushed',
-          workspaceName: ws.name,
-          title: `${repo.name}: ${plural(status.ahead, 'commit')} not pushed`
-        })
-      }
-    }
-  }
-  for (const session of state.agentSessions) {
-    if (session.status === 'exited' && session.exitCode !== 0) {
-      const ws = state.workspaces.find((w) => w.id === session.workspaceId)
-      const repoName = session.repoId
-        ? (ws?.repos.find((r) => r.id === session.repoId)?.name ?? shortId(session.repoId))
-        : 'root'
-      items.push({
-        key: `agent:${session.id}`,
-        kind: 'agent-failed',
-        workspaceName: ws?.name ?? '?',
-        title: `${session.agent} exited ${session.exitCode} in ${repoName}`
-      })
-    }
-  }
-  for (const violation of state.violations.slice(-5)) {
-    items.push({
-      key: `violation:${violation.ts}${violation.ptyId}`,
-      kind: 'violation',
-      workspaceName: '',
-      title: 'shim bypass sighted',
-      detail: violation.command
-    })
-  }
-  return items
-}
-
 /** jump action per attention kind — resolves ids from the item key */
 function AttentionJump({ item, state }: { item: AttentionItem; state: AppState }): React.JSX.Element | null {
   const ui = useUi()
-  const [, kindId] = item.key.split(':')
+  const destination = resolveAttentionDestination(item, state)
 
-  if (item.kind === 'unpushed' || item.kind === 'dirty' || item.kind === 'conflicts') {
-    // key id is a worktree id or repo id — find its workspace + target
-    for (const ws of state.workspaces) {
-      const repo = ws.repos.find((r) => r.id === kindId)
-      if (repo) {
-        return (
-          <JumpButton
-            label="source control"
-            onClick={() =>
-              void jumpToContext(ws.id).then(() => openGitPanel(ws.id, { repoId: repo.id }))
-            }
-          />
-        )
-      }
-      for (const task of ws.tasks) {
-        const wt = task.worktrees.find((w) => w.id === kindId)
-        if (wt) {
-          return (
-            <JumpButton
-              label="source control"
-              onClick={() =>
-                void jumpToContext(ws.id, task.id).then(() =>
-                  openGitPanel(ws.id, { repoId: wt.repoId, worktreeId: wt.id })
-                )
-              }
-            />
+  if (destination?.gitTarget) {
+    return (
+      <JumpButton
+        label="source control"
+        onClick={() =>
+          void jumpToContext(destination.workspaceId, destination.taskId).then(() =>
+            openGitPanel(destination.workspaceId, destination.gitTarget!)
           )
         }
-      }
-    }
+      />
+    )
   }
   if (item.kind === 'agent-failed') {
-    const session = state.agentSessions.find((s) => s.id === kindId)
-    const tabId = `term:${kindId}`
-    if (session && ui.tabs.some((t) => t.id === tabId)) {
+    if (destination?.tabId && ui.tabs.some((tab) => tab.id === destination.tabId)) {
       return (
         <JumpButton
           label="open terminal"
           onClick={() =>
-            void jumpToContext(session.workspaceId, session.taskId).then(() => activateTab(tabId))
+            void jumpToContext(destination.workspaceId, destination.taskId).then(() =>
+              activateTab(destination.tabId!)
+            )
           }
         />
       )
     }
     return <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">terminal closed</span>
   }
-  if (item.kind === 'setup-failed') {
-    // key is `setup:<worktreeId>` — select the owning task's context
-    for (const ws of state.workspaces) {
-      const task = ws.tasks.find((t) => t.worktrees.some((wt) => wt.id === kindId))
-      if (task) {
-        return (
-          <JumpButton
-            label="open task"
-            onClick={() => void jumpToContext(ws.id, task.id).then(() => activateTab('overview'))}
-          />
-        )
-      }
-    }
-  }
-  if (item.kind === 'tests-failed') {
-    const ws = state.workspaces.find((w) => w.name === item.workspaceName)
-    if (ws) {
-      return (
-        <JumpButton
-          label="go to workspace"
-          onClick={() => void jumpToContext(ws.id).then(() => activateTab('overview'))}
-        />
-      )
-    }
+  if (destination?.overview) {
+    return (
+      <JumpButton
+        label={item.kind === 'setup-failed' ? 'open task' : 'go to workspace'}
+        onClick={() =>
+          void jumpToContext(destination.workspaceId, destination.taskId).then(() =>
+            activateTab('overview')
+          )
+        }
+      />
+    )
   }
   return null
 }
@@ -508,7 +412,11 @@ function SessionRow({
   const repoName = session.repoId
     ? (ws?.repos.find((r) => r.id === session.repoId)?.name ?? shortId(session.repoId))
     : 'root'
-  const task = ws?.tasks.find((t) => t.id === session.taskId)
+  const scope = agentSessionScope(session)
+  const task =
+    scope.kind === 'task' ? ws?.tasks.find((candidate) => candidate.id === scope.taskId) : undefined
+  const contextLabel = agentSessionContextLabel(session, ws)
+  const taskId = scope.kind === 'task' && task?.status === 'active' ? scope.taskId : undefined
   // exited with no endedAt = the app quit before the exit event landed;
   // a now()-based duration would be fiction, so show none
   const endMs =
@@ -550,7 +458,7 @@ function SessionRow({
       </span>
       <span
         className="flex items-center gap-1 truncate text-muted-foreground"
-        title={`workspace ${session.workspaceId} · task ${session.taskId}`}
+        title={`workspace ${session.workspaceId} · ${contextLabel}`}
       >
         {ws ? (
           <>
@@ -558,10 +466,10 @@ function SessionRow({
               className="h-1.5 w-1.5 shrink-0 rounded-full"
               style={{ background: repoColor(repoName) }}
             />
-            {repoName} · {task?.slug ?? shortId(session.taskId)} · {ws.name}
+            {repoName} · {contextLabel} · {ws.name}
           </>
         ) : (
-          <>removed workspace · {shortId(session.taskId)}</>
+          <>removed workspace · {contextLabel}</>
         )}
       </span>
       <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
@@ -579,7 +487,7 @@ function SessionRow({
         disabled={!hasTab}
         title={hasTab ? 'open the terminal tab' : 'terminal tab was closed — the PTY is gone'}
         onClick={() =>
-          void jumpToContext(session.workspaceId, session.taskId).then(() =>
+          void jumpToContext(session.workspaceId, taskId).then(() =>
             activateTab(`term:${session.id}`)
           )
         }
@@ -597,11 +505,6 @@ function SessionRow({
             : 'no conversation or terminal replay was recorded for this session'
         }
         onClick={() => {
-          // stamp the tab with the taskId only while that task still exists
-          // as an active context — otherwise the tab would never be visible
-          const taskId = ws?.tasks.some((t) => t.id === session.taskId && t.status === 'active')
-            ? session.taskId
-            : undefined
           void jumpToContext(session.workspaceId, taskId).then(() =>
             openTranscriptTab(
               session.workspaceId,

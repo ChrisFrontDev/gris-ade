@@ -8,6 +8,7 @@ import type {
   AgentSessionTranscript,
   AgentStructuredTranscript
 } from '@shared/types'
+import { agentSessionScope } from '@shared/agentScope'
 import { getState } from '../store'
 import {
   claudeSessionMatchesTerminal,
@@ -260,7 +261,14 @@ async function transcriptTail(id: string, size: number): Promise<string> {
 function sessionCwd(session: AgentSessionRecord): string | undefined {
   if (session.cwd) return session.cwd
   const workspace = getState().workspaces.find((candidate) => candidate.id === session.workspaceId)
-  const task = workspace?.tasks.find((candidate) => candidate.id === session.taskId)
+  if (!workspace) return undefined
+  const scope = agentSessionScope(session)
+  if (scope.kind === 'primary') {
+    return session.repoId
+      ? workspace.repos.find((candidate) => candidate.id === session.repoId)?.path
+      : workspace.path
+  }
+  const task = workspace.tasks.find((candidate) => candidate.id === scope.taskId)
   if (!task) return undefined
   if (session.worktreeId) {
     const exact = task.worktrees.find((candidate) => candidate.id === session.worktreeId)

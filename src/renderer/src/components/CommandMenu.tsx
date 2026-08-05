@@ -41,8 +41,14 @@ export function CommandMenu({
   const openContext = activeTask
     ? { path: activeTask.effectiveRootPath, label: activeTask.slug }
     : { path: workspace.path, label: workspace.name }
-  const agentTargets =
-    activeTask?.worktrees.filter((wt) => wt.setupState === 'ready') ?? []
+  const agentTargets: Array<{ repoId: string; branch?: string }> =
+    activeTask?.worktrees
+      .filter((worktree) => worktree.setupState === 'ready')
+      .map((worktree) => ({ repoId: worktree.repoId, branch: worktree.branch })) ??
+    workspace.repos.map((repo) => ({ repoId: repo.id }))
+  const agentScope = activeTask
+    ? ({ kind: 'task', taskId: activeTask.id } as const)
+    : ({ kind: 'primary' } as const)
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -72,16 +78,15 @@ export function CommandMenu({
     onClose()
   }
 
-  async function spawnAgent(agent: 'claude' | 'codex', repoId: string): Promise<void> {
-    if (!activeTask) return
-    const repo = workspace.repos.find((r) => r.id === repoId)
+  async function spawnAgent(agent: 'claude' | 'codex', repoId?: string): Promise<void> {
+    const repo = repoId ? workspace.repos.find((candidate) => candidate.id === repoId) : undefined
     const session = await window.gris.invoke('agent:spawn', {
       workspaceId: workspace.id,
-      taskId: activeTask.id,
+      scope: agentScope,
       repoId,
       agent
     })
-    openTerminalTab(workspace.id, { ...session, repoName: repo?.name, agent }, activeTask.id)
+    openTerminalTab(workspace.id, { ...session, repoName: repo?.name, agent }, activeTask?.id)
     onClose()
   }
 
@@ -186,24 +191,38 @@ export function CommandMenu({
                 </button>
               ))}
 
-              {agentTargets.length > 0 && <p className={section}>Agents</p>}
-              {agentTargets.flatMap((worktree) => {
-                const repo = workspace.repos.find((r) => r.id === worktree.repoId)
-                return (['claude', 'codex'] as const).map((agent) => (
+              {(agentTargets.length > 0 || !activeTask) && <p className={section}>Agents</p>}
+              {(agentTargets.length > 0 || !activeTask) &&
+                (['claude', 'codex'] as const).map((agent) => (
                   <button
-                    key={`${agent}:${worktree.id}`}
+                    key={`${agent}:root`}
                     className={item}
-                    onClick={() => void spawnAgent(agent, worktree.repoId)}
+                    onClick={() => void spawnAgent(agent)}
                   >
                     <AgentLogo agent={agent} />
                     {agent === 'claude' ? 'Claude' : 'Codex'}
                     <span className="truncate font-mono text-[11px] text-muted-foreground">
-                      {repo?.name} · {worktree.branch}
+                      {activeTask ? `${activeTask.slug} · root` : 'Primary · workspace root'}
+                    </span>
+                  </button>
+                ))}
+              {agentTargets.flatMap((target) => {
+                const repo = workspace.repos.find((candidate) => candidate.id === target.repoId)
+                return (['claude', 'codex'] as const).map((agent) => (
+                  <button
+                    key={`${agent}:${target.repoId}`}
+                    className={item}
+                    onClick={() => void spawnAgent(agent, target.repoId)}
+                  >
+                    <AgentLogo agent={agent} />
+                    {agent === 'claude' ? 'Claude' : 'Codex'}
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                      {activeTask ? `${repo?.name} · ${target.branch}` : `Primary · ${repo?.name}`}
                     </span>
                   </button>
                 ))
               })}
-              {agentTargets.length === 0 && (
+              {activeTask && agentTargets.length === 0 && (
                 <p className="px-2.5 py-1.5 text-[11px] text-muted-foreground">
                   Create a task to launch agents in its worktrees.
                 </p>

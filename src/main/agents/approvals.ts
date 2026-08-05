@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import type { CommandResult, WorkspaceRoot } from '@shared/types'
+import type { AgentScope, CommandResult, WorkspaceRoot } from '@shared/types'
 import { runShell } from '../commands/runner'
 import { update } from '../store'
 import { auditFile, shimDir, shimEnv } from '../terminal/shim'
@@ -28,8 +28,12 @@ function canonical(path: string): string {
   }
 }
 
-export async function listBlockedOps(taskId: string): Promise<BlockedOp[]> {
-  const raw = await readFile(auditFile(taskId), 'utf8').catch(() => '')
+export async function listBlockedOps(
+  workspaceId: string,
+  scope: AgentScope
+): Promise<BlockedOp[]> {
+  const context = { workspaceId, scope }
+  const raw = await readFile(auditFile(context), 'utf8').catch(() => '')
   const blocked: BlockedOp[] = []
   const approved = new Set<string>()
 
@@ -60,34 +64,42 @@ export async function listBlockedOps(taskId: string): Promise<BlockedOp[]> {
 
 export async function approveAndRun(
   workspace: WorkspaceRoot,
-  taskId: string,
+  scope: AgentScope,
   op: BlockedOp
 ): Promise<CommandResult> {
-  const task = workspace.tasks.find((t) => t.id === taskId)
-  if (!task) throw new Error(`Unknown task: ${taskId}`)
-  // the command must originate from this task's worktrees or effective root.
+  const task =
+    scope.kind === 'task' ? workspace.tasks.find((candidate) => candidate.id === scope.taskId) : undefined
+  if (scope.kind === 'task' && !task) throw new Error(`Unknown task: ${scope.taskId}`)
+  // The command must originate from this context's registered roots.
   // Compare canonical paths: the shim logs the shell's physical $PWD, which
   // differs from our records under symlinks (/var vs /private/var on macOS).
   const allowedCwds = new Set(
-    [task.effectiveRootPath, workspace.path, ...task.worktrees.map((wt) => wt.path)].map(canonical)
+    (scope.kind === 'task'
+      ? [task!.effectiveRootPath, workspace.path, ...task!.worktrees.map((wt) => wt.path)]
+      : [workspace.path, ...workspace.repos.map((repo) => repo.path)]
+    ).map(canonical)
   )
   if (!allowedCwds.has(canonical(op.cwd))) {
-    throw new Error(`Refusing approval for a cwd outside the task: ${op.cwd}`)
+    throw new Error(
+      `Refusing approval for a cwd outside ${scope.kind === 'task' ? 'the task' : 'Primary'}: ${op.cwd}`
+    )
   }
 
   // runShell uses a login shell; macOS's /etc/zprofile runs path_helper,
   // which reorders PATH and would demote the shim below /usr/bin. Re-assert
   // the shim dir INSIDE the command so the approved run stays audited.
-  const auditedCommand = `export PATH=${JSON.stringify(shimDir(taskId))}:"$PATH"; ${op.command}`
+  const context = { workspaceId: workspace.id, scope }
+  const auditedCommand = `export PATH=${JSON.stringify(shimDir(context))}:"$PATH"; ${op.command}`
   const shellResult = await runShell(auditedCommand, op.cwd, {
-    ...shimEnv(taskId),
+    ...shimEnv(context),
     GRIS_ADE_ALLOW_REMOTE: '1'
   })
 
   const opCwd = canonical(op.cwd)
-  const repoId = workspace.tasks
-    .flatMap((t) => t.worktrees)
-    .find((wt) => canonical(wt.path) === opCwd)?.repoId
+  const repoId =
+    scope.kind === 'task'
+      ? task!.worktrees.find((worktree) => canonical(worktree.path) === opCwd)?.repoId
+      : workspace.repos.find((repo) => canonical(repo.path) === opCwd)?.id
 
   const result: CommandResult = {
     target: { kind: 'workspace-root' },

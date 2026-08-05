@@ -10,6 +10,7 @@ import {
   agentSessionActivity,
   agentSessionActivityLabel,
   agentSessionCardTitle,
+  agentSessionContextLabel,
   agentSessionTitle,
   latestAgentTurns,
   relativeSessionTime,
@@ -23,7 +24,7 @@ function session(
   return {
     id,
     workspaceId: 'ws',
-    taskId: 'task-a',
+    scope: { kind: 'task', taskId: 'task-a' },
     agent: 'codex',
     status: 'exited',
     startedAt: '2026-01-01T00:00:00.000Z',
@@ -42,13 +43,21 @@ describe('scopedAgentSessions', () => {
   it('scopes to a task when selected and to the workspace in primary', () => {
     const history = [
       historical('a'),
-      historical('b', { taskId: 'task-b' }),
+      historical('b', { scope: { kind: 'task', taskId: 'task-b' } }),
+      historical('primary', { scope: { kind: 'primary' } }),
+      historical('legacy', { scope: undefined, taskId: 'task-a' }),
       historical('c', { workspaceId: 'other' })
     ]
     expect(scopedAgentSessions([], history, 'ws', 'task-a').map((item) => item.session.id)).toEqual([
-      'a'
+      'a',
+      'legacy'
     ])
-    expect(scopedAgentSessions([], history, 'ws').map((item) => item.session.id)).toEqual(['a', 'b'])
+    expect(scopedAgentSessions([], history, 'ws').map((item) => item.session.id)).toEqual([
+      'a',
+      'b',
+      'primary',
+      'legacy'
+    ])
   })
 
   it('uses live status, durable transcript metadata, and puts running sessions first', () => {
@@ -178,6 +187,14 @@ describe('agentSessionTitle', () => {
     )
     expect(agentSessionTitle(session('b', { repoId: 'repo-api' }), workspace)).toBe('codex · api')
     expect(agentSessionTitle(session('c'), workspace)).toBe('codex · improve-sessions (root)')
+    const primary = session('primary', {
+      scope: { kind: 'primary' },
+      taskId: undefined,
+      repoId: 'repo-api'
+    })
+    expect(agentSessionTitle(primary, workspace)).toBe('codex · Primary · api')
+    expect(agentSessionContextLabel(primary, workspace)).toBe('Primary')
+    expect(agentSessionContextLabel(session('task'), workspace)).toBe('Task · improve-sessions')
   })
 
   it('uses the task title for mechanical launch labels and formats relative age', () => {

@@ -9,6 +9,7 @@ import {
   SquareTerminal
 } from 'lucide-react'
 import type {
+  AgentScope,
   AgentSessionHistoryEntry,
   AgentSessionRecord,
   AgentTranscriptMessage,
@@ -16,11 +17,13 @@ import type {
   TaskRecord,
   WorkspaceRoot
 } from '@shared/types'
+import { agentSessionScope } from '@shared/agentScope'
 import { cn } from '@/lib/utils'
 import {
   agentSessionActivity,
   agentSessionActivityLabel,
   agentSessionCardTitle,
+  agentSessionContextLabel,
   latestAgentTurns,
   relativeSessionTime,
   scopedAgentSessions
@@ -49,7 +52,13 @@ function previewParts(preview: string | undefined, session: AgentSessionRecord):
     return { role: 'Agent', text: 'Waiting for your response.' }
   }
   if (activity === 'working') {
-    return { role: 'Agent', text: 'Working in the task worktree now.' }
+    return {
+      role: 'Agent',
+      text:
+        agentSessionScope(session).kind === 'primary'
+          ? 'Working in the Primary checkout now.'
+          : 'Working in the task worktree now.'
+    }
   }
   if (session.status === 'running') {
     return { role: 'Agent', text: 'The latest turn is complete.' }
@@ -85,7 +94,8 @@ function LatestTurns({
   canResume,
   resuming,
   onResume,
-  onViewLog
+  onViewLog,
+  resumeLabel
 }: {
   sessionId: string
   hasConversation: boolean
@@ -94,6 +104,7 @@ function LatestTurns({
   resuming: boolean
   onResume: () => void
   onViewLog: () => void
+  resumeLabel: string
 }): React.JSX.Element {
   const [messages, setMessages] = useState<AgentTranscriptMessage[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -163,11 +174,11 @@ function LatestTurns({
         <button
           className="inline-flex items-center gap-1.5 rounded-[7px] bg-foreground px-2.5 py-1.5 text-[11px] font-semibold text-background outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35"
           disabled={!canResume || resuming}
-          title={canResume ? 'Resume this agent in its task worktree' : 'This session cannot be resumed'}
+          title={canResume ? `Resume this agent in ${resumeLabel}` : 'This session cannot be resumed'}
           onClick={onResume}
         >
           {resuming ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
-          Resume in Worktree
+          Resume in {resumeLabel}
         </button>
         <button
           className="inline-flex items-center gap-1.5 rounded-[7px] px-2 py-1.5 text-[11px] font-medium text-muted-foreground outline-none hover:bg-white/[0.05] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35"
@@ -202,6 +213,7 @@ export function AgentPanel({
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ sessionId: string; anchor: DOMRect } | null>(null)
   const [resumingId, setResumingId] = useState<string | null>(null)
+  const [sessionFilter, setSessionFilter] = useState<'all' | 'primary' | 'tasks'>('all')
 
   const refresh = useCallback(async (showLoading = true): Promise<void> => {
     if (showLoading) setLoading(true)
@@ -228,10 +240,14 @@ export function AgentPanel({
     return () => window.clearInterval(timer)
   }, [])
 
-  const sessions = useMemo(
-    () => scopedAgentSessions(state.agentSessions, history, workspace.id, task?.id),
-    [history, state.agentSessions, task?.id, workspace.id]
-  )
+  const sessions = useMemo(() => {
+    const scoped = scopedAgentSessions(state.agentSessions, history, workspace.id, task?.id)
+    if (task || sessionFilter === 'all') return scoped
+    return scoped.filter(({ session }) => {
+      const scope = agentSessionScope(session)
+      return sessionFilter === 'primary' ? scope.kind === 'primary' : scope.kind === 'task'
+    })
+  }, [history, sessionFilter, state.agentSessions, task, workspace.id])
   const runningCount = sessions.filter(({ session }) => session.status === 'running').length
 
   useEffect(() => {
@@ -240,12 +256,19 @@ export function AgentPanel({
     return () => window.clearInterval(timer)
   }, [refresh, runningCount])
 
-  function contextTaskId(session: AgentSessionRecord): string | undefined {
+  function resumableScope(session: AgentSessionRecord): AgentScope | undefined {
+    const scope = agentSessionScope(session)
+    if (scope.kind === 'primary') return scope
     return workspace.tasks.some(
-      (candidate) => candidate.id === session.taskId && candidate.status === 'active'
+      (candidate) => candidate.id === scope.taskId && candidate.status === 'active'
     )
-      ? session.taskId
+      ? scope
       : undefined
+  }
+
+  function contextTaskId(session: AgentSessionRecord): string | undefined {
+    const scope = resumableScope(session)
+    return scope?.kind === 'task' ? scope.taskId : undefined
   }
 
   async function openTerminal(session: AgentSessionRecord): Promise<void> {
@@ -272,7 +295,7 @@ export function AgentPanel({
     )
   }
 
-  async function resumeInWorktree(
+  async function resumeInContext(
     session: AgentSessionRecord,
     providerSessionId: string | undefined,
     repoName: string
@@ -283,14 +306,15 @@ export function AgentPanel({
       if (hasTerminal) await openTerminal(session)
       return
     }
-    const taskId = contextTaskId(session)
-    if (!taskId || !providerSessionId) return
+    const scope = resumableScope(session)
+    if (!scope || !providerSessionId) return
+    const taskId = scope.kind === 'task' ? scope.taskId : undefined
     setResumingId(session.id)
     try {
       await window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
       const resumed = await window.gris.invoke('agent:spawn', {
         workspaceId: workspace.id,
-        taskId,
+        scope,
         repoId: session.repoId,
         agent: session.agent,
         resumeSessionId: providerSessionId
@@ -304,6 +328,23 @@ export function AgentPanel({
       setActionError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setResumingId(null)
+    }
+  }
+
+  async function spawnInCurrentContext(agent: 'claude' | 'codex'): Promise<void> {
+    setActionError(null)
+    const scope: AgentScope = task
+      ? { kind: 'task', taskId: task.id }
+      : { kind: 'primary' }
+    try {
+      const spawned = await window.gris.invoke('agent:spawn', {
+        workspaceId: workspace.id,
+        scope,
+        agent
+      })
+      openTerminalTab(workspace.id, { ...spawned, agent }, task?.id)
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : String(cause))
     }
   }
 
@@ -343,9 +384,36 @@ export function AgentPanel({
           </div>
         </div>
         <div
-          className="flex h-8 items-center justify-end gap-1.5 px-3"
+          className="flex h-8 items-center gap-1.5 px-3"
           data-panel-toolbar="agents"
         >
+          {!task && (
+            <select
+              className="min-w-0 rounded border border-white/[0.08] bg-black/20 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground outline-none"
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              value={sessionFilter}
+              aria-label="Filter agent sessions by context"
+              onChange={(event) =>
+                setSessionFilter(event.target.value as 'all' | 'primary' | 'tasks')
+              }
+            >
+              <option value="all">all contexts</option>
+              <option value="primary">Primary</option>
+              <option value="tasks">tasks</option>
+            </select>
+          )}
+          <span className="ml-auto" />
+          {(['claude', 'codex'] as const).map((agent) => (
+            <button
+              key={agent}
+              className="inline-flex items-center gap-1 rounded border border-white/[0.08] px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground outline-none hover:bg-white/[0.05] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              title={`Launch ${agent} at the ${task ? 'task' : 'Primary'} root`}
+              onClick={() => void spawnInCurrentContext(agent)}
+            >
+              <AgentLogo agent={agent} size={10} /> {agent}
+            </button>
+          ))}
           <button
             className="rounded p-1 text-muted-foreground outline-none hover:bg-white/[0.05] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -381,7 +449,7 @@ export function AgentPanel({
               {task ? 'No agents have run for this task.' : 'No agents have run in this workspace.'}
             </p>
             <p className="mt-1 text-[10px] text-muted-foreground/60">
-              Launch Claude or Codex from a task worktree.
+              Launch Claude or Codex here, from the sidebar, or from the command launcher.
             </p>
           </div>
         ) : (
@@ -399,9 +467,11 @@ export function AgentPanel({
                 providerSessionId
               }) => {
                 const title = agentSessionCardTitle(session, workspace, structuredTitle)
-                const taskRecord = workspace.tasks.find(
-                  (candidate) => candidate.id === session.taskId
-                )
+                const sessionScope = agentSessionScope(session)
+                const taskRecord =
+                  sessionScope.kind === 'task'
+                    ? workspace.tasks.find((candidate) => candidate.id === sessionScope.taskId)
+                    : undefined
                 const worktree = taskRecord?.worktrees.find(
                   (candidate) => candidate.id === session.worktreeId
                 )
@@ -423,6 +493,9 @@ export function AgentPanel({
                 )
                 const stateMeta = sessionState(session)
                 const hasConversation = hasStructuredTranscript === true
+                const primaryCanResume =
+                  sessionScope.kind === 'primary' &&
+                  (!session.repoId || workspace.repos.some((repo) => repo.id === session.repoId))
                 const taskCanResume =
                   taskRecord?.status === 'active' &&
                   (session.repoId
@@ -433,7 +506,16 @@ export function AgentPanel({
                     : taskRecord.worktrees.some((candidate) => candidate.setupState === 'ready'))
                 const canResume =
                   (session.status === 'running' && hasTerminal) ||
-                  (session.status === 'exited' && !!providerSessionId && !!taskCanResume)
+                  (session.status === 'exited' &&
+                    !!providerSessionId &&
+                    (primaryCanResume || !!taskCanResume))
+                const resumeLabel = sessionScope.kind === 'primary' ? 'Primary' : 'Worktree'
+                const contextLabel = agentSessionContextLabel(session, workspace)
+                const primaryRepo =
+                  sessionScope.kind === 'primary' && session.repoId
+                    ? workspace.repos.find((repo) => repo.id === session.repoId)
+                    : undefined
+                const revealPath = worktree?.path ?? primaryRepo?.path
 
                 return (
                   <li key={session.id} className="bg-black/[0.025]">
@@ -452,9 +534,9 @@ export function AgentPanel({
                         <button
                           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-white/[0.07] text-foreground outline-none hover:bg-white/[0.11] focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30"
                           disabled={!canResume || resumingId === session.id}
-                          title="Resume in Worktree"
+                          title={`Resume in ${resumeLabel}`}
                           onClick={() =>
-                            void resumeInWorktree(session, providerSessionId, repoName)
+                            void resumeInContext(session, providerSessionId, repoName)
                           }
                         >
                           {resumingId === session.id ? (
@@ -498,8 +580,9 @@ export function AgentPanel({
                         canResume={canResume}
                         resuming={resumingId === session.id}
                         onResume={() =>
-                          void resumeInWorktree(session, providerSessionId, repoName)
+                          void resumeInContext(session, providerSessionId, repoName)
                         }
+                        resumeLabel={resumeLabel}
                         onViewLog={() =>
                           void openTranscript(session, structuredTitle, 'terminal')
                         }
@@ -521,6 +604,9 @@ export function AgentPanel({
                         <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
                           <AgentLogo agent={session.agent} size={14} />
                           <span className="capitalize">{session.agent}</span>
+                          <span className="rounded bg-white/[0.05] px-1 py-px font-mono text-[9px] text-foreground/70">
+                            {contextLabel}
+                          </span>
                           {activityLabel && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -548,7 +634,8 @@ export function AgentPanel({
                         hasTerminal={hasTerminal}
                         hasConversation={hasConversation}
                         hasTerminalReplay={hasTranscript}
-                        canReveal={!!worktree}
+                        canReveal={!!revealPath}
+                        revealLabel={sessionScope.kind === 'primary' ? 'checkout' : 'worktree'}
                         onOpenTerminal={() => void openTerminal(session)}
                         onOpenConversation={() =>
                           void openTranscript(session, structuredTitle, 'conversation')
@@ -557,8 +644,8 @@ export function AgentPanel({
                           void openTranscript(session, structuredTitle, 'terminal')
                         }
                         onReveal={() => {
-                          if (worktree) {
-                            void window.gris.invoke('fs:reveal', { path: worktree.path })
+                          if (revealPath) {
+                            void window.gris.invoke('fs:reveal', { path: revealPath })
                           }
                         }}
                         onClose={() => setMenu(null)}

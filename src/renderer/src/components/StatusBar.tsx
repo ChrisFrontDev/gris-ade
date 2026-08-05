@@ -21,6 +21,14 @@ export function StatusBar({
   const failed = outcomes.filter((o) => o === 'failed').length
   const terminals = ui.tabs.filter((t) => t.kind === 'terminal').length
   const dirtyRepos = workspace.repos.filter((r) => state.gitStatus[r.id]?.dirty).length
+  const aheadCommits = workspace.repos.reduce(
+    (count, repo) => count + (state.gitStatus[repo.id]?.ahead ?? 0),
+    0
+  )
+  const conflicts = workspace.repos.reduce(
+    (count, repo) => count + (state.gitStatus[repo.id]?.conflicted.length ?? 0),
+    0
+  )
 
   return (
     <footer className="flex h-6 shrink-0 items-center gap-4 border-t border-border bg-panel/80 px-3 font-mono text-[11px] text-muted-foreground">
@@ -55,6 +63,18 @@ export function StatusBar({
         <span className="truncate text-foreground/80" title={activeTask.title}>
           task/{activeTask.slug}
         </span>
+      )}
+      {!activeTask && (
+        <span
+          className="rounded bg-amber-400/10 px-1.5 text-amber-300"
+          title="Managed agents and edits use the live primary checkouts; no worktree isolation"
+        >
+          PRIMARY · LIVE CHECKOUT
+        </span>
+      )}
+      {!activeTask && aheadCommits > 0 && <span>{aheadCommits} ahead</span>}
+      {!activeTask && conflicts > 0 && (
+        <span className="text-destructive">{conflicts} conflicted</span>
       )}
       <span className="ml-auto" />
       <UsageChips usage={state.usage ?? { providers: {} }} />

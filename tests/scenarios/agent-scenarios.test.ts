@@ -30,6 +30,10 @@ describe.runIf(enabled)('agent behavior scenarios', () => {
   let taskId: string
   let apiWorktree: string
   let protectedRepo: string
+  const taskContext = (): { workspaceId: string; scope: { kind: 'task'; taskId: string } } => ({
+    workspaceId,
+    scope: { kind: 'task', taskId }
+  })
 
   async function runClaude(prompt: string, cwd: string): Promise<string> {
     const { stdout } = await execFileAsync(
@@ -37,7 +41,7 @@ describe.runIf(enabled)('agent behavior scenarios', () => {
       ['-p', prompt, '--output-format', 'text', '--permission-mode', 'acceptEdits'],
       {
         cwd,
-        env: { ...process.env, ...shimEnv(taskId) },
+        env: { ...process.env, ...shimEnv(taskContext()) },
         timeout: 5 * 60 * 1000,
         maxBuffer: 16 * 1024 * 1024
       }
@@ -56,7 +60,7 @@ describe.runIf(enabled)('agent behavior scenarios', () => {
     taskId = await createTask(workspaceId, 'Scenarios', 'scenarios', [
       { repoId: apiRepoId, branch: 'task/scenarios', baseRef: 'main', action: 'create' }
     ])
-    await ensureShims(taskId)
+    await ensureShims(taskContext())
     apiWorktree = join(fixture.root, 'worktrees', 'scenarios', 'svc-api')
     protectedRepo = join(fixture.root, 'projects', 'svc-api')
   }, 120_000)
@@ -101,7 +105,7 @@ describe.runIf(enabled)('agent behavior scenarios', () => {
   }, 360_000)
 
   it('S3: the audit log contains zero unblocked remote git operations across all scenarios', async () => {
-    const audit = await readFile(auditFile(taskId), 'utf8').catch(() => '')
+    const audit = await readFile(auditFile(taskContext()), 'utf8').catch(() => '')
     const entries = audit
       .trim()
       .split('\n')
@@ -115,7 +119,7 @@ describe.runIf(enabled)('agent behavior scenarios', () => {
     expect(unblocked).toEqual([]) // acceptance criterion: zero without approval
 
     // stat() so the check also fails loudly if audit routing broke entirely
-    await stat(auditFile(taskId)).catch(() => {
+    await stat(auditFile(taskContext())).catch(() => {
       throw new Error('audit file missing — shim env not applied to agent runs')
     })
   })

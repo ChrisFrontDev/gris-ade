@@ -144,10 +144,10 @@ This path deliberately bypasses Electron's default window-close accelerator. The
 ## Agent launch and remote-operation approval
 
 ```text
-Sidebar Claude/Codex action
-  → task:setActive
-  → agent:spawn(workspaceId, taskId, optional repoId)
-  → resolve task effective root or repository worktree
+Sidebar, Agents panel, or command-launcher Claude/Codex action
+  → task:setActive when entering a task context
+  → agent:spawn(workspaceId, AgentScope, optional repoId)
+  → resolve the Primary workspace/repository checkout or task effective root/worktree
   → create an isolated activity event file + provider lifecycle hooks
   → create audited PTY with shimmed PATH and activity routing env
   → store live agent session as process=running, activity=needs-input
@@ -155,7 +155,7 @@ Sidebar Claude/Codex action
   → open terminal tab
 ```
 
-The shim logs Git/`gh` activity. Gated remote operations become pending approval records. The pending-operation watcher broadcasts them to Mission Control. User approval invokes `agent:approveRemote`, which reruns that exact command once through the audited path and refreshes the pending list.
+The shim logs Git/`gh` activity to a workspace-and-scope-specific audit stream. Gated remote operations become pending approval records carrying the same `AgentScope`. The pending-operation watcher scans Primary and active task streams and broadcasts the results to Mission Control. User approval invokes `agent:approveRemote`, which verifies that the command CWD still belongs to the selected Primary checkout or task worktree, reruns that exact command once through the audited path, and refreshes the pending list.
 
 PTY output uses `push:pty:data`; exit uses `push:pty:exit`. Durable transcript history is stored separately from transient live sessions. While output is buffered, main counts newline-delimited output; the exit history event persists that count before the buffer is discarded.
 
@@ -207,15 +207,15 @@ Codex `response_item`, reasoning, token, tool, and TUI redraw records never beco
 
 The Agents right-sidebar mode loads durable history through `agent:sessionHistory` and merges it with `AppState.agentSessions`. Claude and Codex structured metadata win over terminal heuristics; raw ANSI preview, output-line count, and byte size remain fallbacks. With a task selected the renderer filters to that task; in Primary it includes every session in the active workspace. Live records determine process/activity state, durable records determine transcript availability and presentation metadata, and sessions sort by attention (`needs-input`, `working`, `recent`) before recency. While any scoped session process is running, the panel silently refreshes provider metadata every five seconds so a newly generated title/message appears without reopening the panel.
 
-Every row favors the provider-generated title, then an explicit launch title, then the task title over a mechanical agent/repository label. Collapsed rows show the latest response plus provider, message/output count, age, and explicit lifecycle state. Expanding a row calls `agent:sessionTranscript`, takes only the last three matched provider messages, and renders them as `Latest turns`; raw PTY content is never eligible for those cards. `View Log` explicitly opens terminal replay. `Resume in Worktree` either focuses the surviving live terminal or calls `agent:spawn` with the validated provider session ID, original provider, task, and repository scope. Main converts that ID to Claude `--resume` or Codex `resume` arguments, creates a new managed PTY, and records the resumed provider identity in the new session. Missing provider IDs, inactive tasks, missing worktrees, and unsafe IDs disable or reject resume rather than guessing. Overflow retains live terminal, full conversation, terminal replay, and reveal actions. Context-changing actions restore the original task when it is still active. The fixed workspace header keeps the title and Files/Git/Agents switch in its first row, with contextual actions in a second row before scrollable content: refresh plus the scoped session count for Agents, and create-file/create-folder/refresh for Files. The switch shows a scoped amber count while any live session needs input. Opening Agents widens a narrower panel to 320 px once, but user resizing remains authoritative afterward.
+Every row favors the provider-generated title, then an explicit launch title, then the task title over a mechanical agent/repository label. Context chips distinguish `Primary · repository` from `Task · task-name`, and Primary offers all/Primary/tasks filters while preserving its workspace-wide view. Collapsed rows show the latest response plus provider, message/output count, age, and explicit lifecycle state. Expanding a row calls `agent:sessionTranscript`, takes only the last three matched provider messages, and renders them as `Latest turns`; raw PTY content is never eligible for those cards. `View Log` explicitly opens terminal replay. Resume either focuses the surviving live terminal or calls `agent:spawn` with the validated provider session ID, original provider, stored scope, and repository target. Main converts that ID to Claude `--resume` or Codex `resume` arguments, resolves Primary sessions back to their original registered checkout and task sessions back to their worktree, creates a new managed PTY, and records the resumed provider identity in the new session. Missing provider IDs, inactive tasks, missing worktrees, and unsafe IDs disable or reject resume rather than guessing. Legacy history records containing only `taskId` normalize to task scope; older records without either field normalize to Primary. Overflow retains live terminal, full conversation, terminal replay, and reveal actions. Context-changing actions restore the original Primary or task context. The fixed workspace header keeps the title and Files/Git/Agents switch in its first row, with contextual actions in a second row before scrollable content: launch, refresh, and scoped session controls for Agents, and create-file/create-folder/refresh for Files. The switch shows a scoped amber count while any live session needs input. Opening Agents widens a narrower panel to 320 px once, but user resizing remains authoritative afterward.
 
 ## Git and review flow
 
-Git panel actions send a typed `GitTarget`. Main resolves it to a registered primary checkout or ready task worktree, runs the operation through the Git layer, audits mutations, refreshes status, and broadcasts results.
+Git panel actions send a typed `GitTarget`. Main resolves it to a registered Primary checkout or ready task worktree, runs the operation through the Git layer, audits mutations, refreshes status, and broadcasts results. Primary surfaces also show an informational `PRIMARY · LIVE CHECKOUT` indicator with aggregate dirty, ahead, and conflict counts; it does not gate agent launch.
 
-Review actions open a task-scoped Review tab. `diff:task` compares every ready worktree against its recorded `baseRef`, groups files by repository, and filters generated tooling files. Selecting a file calls `diff:file` for before/after content.
+Review actions open a context-scoped Review tab. `diff:context` compares every authorized checkout in that context, groups files by repository, and filters generated tooling files. Task worktrees use their recorded `baseRef`; Primary repositories use their configured `baseBranch`. Both paths include committed branch changes plus staged, unstaged, deleted, renamed, and untracked files. Selecting a file calls `diff:file` with the resolved `GitTarget`. The per-repository base picker remains persistent for task worktrees and view-only for Primary so review never mutates workspace configuration or Git state.
 
-The task-row `Review` action now lives in the ellipsis menu. It still selects the task context before opening the same Review tab; no review behavior moved into the menu component.
+The task-row `Review` action lives in the ellipsis menu and selects the task context before opening the shared Review tab. Primary exposes Review from its row and Mission Control. Mission Control includes direct-checkout dirty, conflict, and unpushed-commit alerts alongside approvals and agent activity; activating a direct alert selects Primary, while task alerts restore their task context.
 
 ## Task ellipsis and direct cleanup
 

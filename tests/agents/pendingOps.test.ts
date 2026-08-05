@@ -7,6 +7,14 @@ import { auditFile } from '../../src/main/terminal/shim'
 import { INITIAL_APP_STATE, type AppState } from '../../src/shared/types'
 
 const TASK_ID = 'pendingops-test-task'
+const TASK_CONTEXT = {
+  workspaceId: 'ws-1',
+  scope: { kind: 'task', taskId: TASK_ID }
+} as const
+const PRIMARY_CONTEXT = {
+  workspaceId: 'ws-1',
+  scope: { kind: 'primary' }
+} as const
 
 /** the exact JSONL shape the bash shim appends out-of-process */
 function shimLine(command: string, blocked: boolean, ts: string): string {
@@ -45,23 +53,25 @@ describe('centralized pending remote ops', () => {
   let persistCount = 0
 
   beforeAll(async () => {
-    await rm(auditFile(TASK_ID), { force: true })
+    await rm(auditFile(TASK_CONTEXT), { force: true })
+    await rm(auditFile(PRIMARY_CONTEXT), { force: true })
     replaceState(stateWithTask())
     onPersist(() => persistCount++)
   })
   afterAll(async () => {
-    await rm(auditFile(TASK_ID), { force: true })
+    await rm(auditFile(TASK_CONTEXT), { force: true })
+    await rm(auditFile(PRIMARY_CONTEXT), { force: true })
   })
 
   it('lifts shim-blocked ops from the audit log into AppState', async () => {
-    await mkdir(dirname(auditFile(TASK_ID)), { recursive: true })
-    await appendFile(auditFile(TASK_ID), shimLine('git push', true, '2026-07-08T10:00:00Z'))
+    await mkdir(dirname(auditFile(TASK_CONTEXT)), { recursive: true })
+    await appendFile(auditFile(TASK_CONTEXT), shimLine('git push', true, '2026-07-08T10:00:00Z'))
 
     await refreshPendingOps()
     expect(getState().pendingRemoteOps).toEqual([
       {
         workspaceId: 'ws-1',
-        taskId: TASK_ID,
+        scope: { kind: 'task', taskId: TASK_ID },
         ts: '2026-07-08T10:00:00Z',
         command: 'git push',
         cwd: '/tmp/wt'
@@ -77,8 +87,25 @@ describe('centralized pending remote ops', () => {
   })
 
   it('clears an op once a later unblocked run of it is logged', async () => {
-    await appendFile(auditFile(TASK_ID), shimLine('git push', false, '2026-07-08T10:05:00Z'))
+    await appendFile(auditFile(TASK_CONTEXT), shimLine('git push', false, '2026-07-08T10:05:00Z'))
     await refreshPendingOps()
     expect(getState().pendingRemoteOps).toEqual([])
+  })
+
+  it('also lifts Primary approvals using an isolated workspace audit', async () => {
+    await appendFile(
+      auditFile(PRIMARY_CONTEXT),
+      shimLine('git pull', true, '2026-07-08T10:10:00Z')
+    )
+    await refreshPendingOps()
+    expect(getState().pendingRemoteOps).toEqual([
+      {
+        workspaceId: 'ws-1',
+        scope: { kind: 'primary' },
+        ts: '2026-07-08T10:10:00Z',
+        command: 'git pull',
+        cwd: '/tmp/wt'
+      }
+    ])
   })
 })

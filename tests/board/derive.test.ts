@@ -52,7 +52,7 @@ function session(status: 'running' | 'exited', taskId = 't1'): AgentSessionRecor
   return {
     id: `s-${status}-${taskId}`,
     workspaceId: 'ws',
-    taskId,
+    scope: { kind: 'task', taskId },
     agent: 'claude',
     status,
     startedAt: '2026-01-01T00:00:00.000Z'

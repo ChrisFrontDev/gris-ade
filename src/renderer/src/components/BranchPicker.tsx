@@ -18,6 +18,7 @@ export function BranchPicker({
   current,
   anchor,
   allowOnce = false,
+  viewOnly = false,
   includeRemotes = false,
   onPick,
   onClose
@@ -28,6 +29,8 @@ export function BranchPicker({
   /** trigger rect; the popover renders fixed just below it */
   anchor: DOMRect
   allowOnce?: boolean
+  /** Comparison-only mode for Primary, whose configured base is not mutated here. */
+  viewOnly?: boolean
   /** also list remote-tracking branches (origin/*), shown first */
   includeRemotes?: boolean
   /** may throw (e.g. unknown ref) — the error is shown inline */
@@ -74,7 +77,9 @@ export function BranchPicker({
   const top = Math.min(anchor.bottom + 4, window.innerHeight - 320)
 
   const rowActions = (ref: string): React.JSX.Element =>
-    allowOnce ? (
+    viewOnly ? (
+      <span className="ml-auto shrink-0 text-[9px] text-muted-foreground">compare</span>
+    ) : allowOnce ? (
       <span className="ml-auto hidden shrink-0 gap-1 group-hover/row:flex">
         <button
           className="rounded border border-border px-1 py-0.5 text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -118,8 +123,8 @@ export function BranchPicker({
           onChange={(e) => setFilter(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onClose()
-            if (e.key === 'Enter' && visible.length === 1 && !allowOnce) {
-              void pick(visible[0].name, 'set')
+            if (e.key === 'Enter' && visible.length === 1 && (!allowOnce || viewOnly)) {
+              void pick(visible[0].name, viewOnly ? 'once' : 'set')
             }
           }}
         />
@@ -143,7 +148,8 @@ export function BranchPicker({
                   )}
                   disabled={busy}
                   onClick={() => {
-                    if (!allowOnce) void pick(b.name, 'set')
+                    if (viewOnly) void pick(b.name, 'once')
+                    else if (!allowOnce) void pick(b.name, 'set')
                   }}
                 >
                   <span className="truncate">{b.name}</span>
@@ -168,10 +174,12 @@ export function BranchPicker({
             onChange={(e) => setFreeText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose()
-              if (e.key === 'Enter' && !allowOnce) void pick(freeText, 'set')
+              if (e.key === 'Enter' && (!allowOnce || viewOnly)) {
+                void pick(freeText, viewOnly ? 'once' : 'set')
+              }
             }}
           />
-          {allowOnce && (
+          {allowOnce && !viewOnly && (
             <button
               className="shrink-0 rounded border border-border px-1.5 py-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
               disabled={busy || freeText.trim() === ''}
@@ -183,9 +191,9 @@ export function BranchPicker({
           <button
             className="shrink-0 rounded border border-border px-1.5 py-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
             disabled={busy || freeText.trim() === ''}
-            onClick={() => void pick(freeText, 'set')}
+            onClick={() => void pick(freeText, viewOnly ? 'once' : 'set')}
           >
-            set
+            {viewOnly ? 'compare' : 'set'}
           </button>
         </div>
       </div>

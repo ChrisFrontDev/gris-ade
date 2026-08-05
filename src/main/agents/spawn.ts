@@ -1,4 +1,4 @@
-import type { WorkspaceRoot } from '@shared/types'
+import type { AgentScope, WorkspaceRoot } from '@shared/types'
 import { createPty } from '../terminal/pty'
 import { ensureShims, shimEnv } from '../terminal/shim'
 import { appendTranscriptChunk, recordSessionExit, recordSessionStart } from './history'
@@ -11,9 +11,9 @@ const PROVIDER_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{7,127}$/i
 
 /**
  * Launch flags: agents run with permission prompts bypassed by default (the
- * user's explicit choice — agents inside task worktrees shouldn't stall on
- * approvals). gris-ade's boundaries are the audited PATH shim (gates remote
- * git) and the cwd scoping the agent to its worktree.
+ * user's explicit choice — managed agents shouldn't stall on approvals).
+ * gris-ade's boundaries are the audited PATH shim (gates remote git) and the
+ * cwd scoping the agent to its registered Primary checkout or task worktree.
  */
 async function agentArgs(agent: AgentCli, resumeSessionId?: string): Promise<string[]> {
   if (resumeSessionId && !PROVIDER_SESSION_ID_RE.test(resumeSessionId)) {
@@ -32,15 +32,13 @@ async function agentArgs(agent: AgentCli, resumeSessionId?: string): Promise<str
 }
 
 /**
- * Launch an agent CLI inside a task PTY. The strongest boundary is the cwd:
- * with a repoId the agent starts inside exactly one repo's worktree; without
- * one it starts at the task's effective root (the multi-repo scope). The
- * shim PATH audits/gates git either way — enforcement is env-based, not
- * cwd-based.
+ * Launch an agent CLI inside Primary or a task PTY. The strongest boundary
+ * is the cwd: one registered primary checkout/worktree, or the selected
+ * context root. The shim PATH audits/gates git in either scope.
  */
 export async function spawnAgent(
   workspace: WorkspaceRoot,
-  taskId: string,
+  scope: AgentScope,
   repoId: string | undefined,
   agent: AgentCli,
   resumeSessionId?: string
@@ -48,28 +46,38 @@ export async function spawnAgent(
   if (resumeSessionId && !PROVIDER_SESSION_ID_RE.test(resumeSessionId)) {
     throw new Error('Invalid provider session id')
   }
-  const task = workspace.tasks.find((t) => t.id === taskId)
-  if (!task) throw new Error(`Unknown task: ${taskId}`)
+  const task =
+    scope.kind === 'task' ? workspace.tasks.find((candidate) => candidate.id === scope.taskId) : undefined
+  if (scope.kind === 'task' && !task) throw new Error(`Unknown task: ${scope.taskId}`)
 
   let cwd: string
   let worktreeId: string | undefined
   let label: string
   if (repoId) {
-    const worktree = task.worktrees.find((wt) => wt.repoId === repoId && wt.setupState === 'ready')
-    if (!worktree) throw new Error('No ready worktree for this repo in the task')
     const repo = workspace.repos.find((r) => r.id === repoId)
-    cwd = worktree.path
-    worktreeId = worktree.id
-    label = `${agent} · ${repo?.name ?? repoId}`
+    if (!repo) throw new Error(`Unknown repository: ${repoId}`)
+    if (scope.kind === 'task') {
+      const worktree = task?.worktrees.find(
+        (candidate) => candidate.repoId === repoId && candidate.setupState === 'ready'
+      )
+      if (!worktree) throw new Error('No ready worktree for this repo in the task')
+      cwd = worktree.path
+      worktreeId = worktree.id
+      label = `${agent} · ${repo.name}`
+    } else {
+      cwd = repo.path
+      label = `${agent} · Primary · ${repo.name}`
+    }
   } else {
-    if (!task.worktrees.some((wt) => wt.setupState === 'ready')) {
+    if (scope.kind === 'task' && !task?.worktrees.some((wt) => wt.setupState === 'ready')) {
       throw new Error('No ready worktree in the task yet')
     }
-    cwd = task.effectiveRootPath
-    label = `${agent} · ${task.slug} (root)`
+    cwd = scope.kind === 'task' ? task!.effectiveRootPath : workspace.path
+    label = scope.kind === 'task' ? `${agent} · ${task!.slug} (root)` : `${agent} · Primary (root)`
   }
 
-  await ensureShims(taskId)
+  const executionScope = { workspaceId: workspace.id, scope }
+  await ensureShims(executionScope)
   let id = ''
   const activityMonitor = await startAgentActivityMonitor((activity, at) => {
     if (id) markAgentActivity(id, activity, at)
@@ -79,7 +87,7 @@ export async function spawnAgent(
       cwd,
       shell: agent,
       args: await agentArgs(agent, resumeSessionId),
-      env: { ...shimEnv(taskId), ...activityMonitor.env },
+      env: { ...shimEnv(executionScope), ...activityMonitor.env },
       onExit: (ptyId, exitCode) => {
         activityMonitor.dispose()
         markAgentExited(ptyId, exitCode)
@@ -100,7 +108,7 @@ export async function spawnAgent(
     title: label,
     cwd,
     workspaceId: workspace.id,
-    taskId,
+    scope,
     repoId,
     worktreeId,
     agent,

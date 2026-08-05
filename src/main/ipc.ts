@@ -26,8 +26,8 @@ import { refreshPendingOps } from './agents/pendingOps'
 import { spawnAgent } from './agents/spawn'
 import { resolveTargets, runScoped } from './commands/runner'
 import { checkoutBranch, createBranch, listBranches } from './git/branches'
-import { fileDiffVersions, fileVersions, listChangedFiles } from './git/diff'
-import { runGit } from './git/exec'
+import { listContextDiffs } from './git/contextDiff'
+import { fileDiffVersions, fileVersions } from './git/diff'
 import { generateCommitMessage } from './git/generateMessage'
 import { commitFileVersions, commitFiles, listCommits } from './git/log'
 import { resolveCheckout } from './git/scope'
@@ -165,20 +165,22 @@ export function registerIpcHandlers(): void {
     return { id, cwd: resolved.cwd, label: repo ? repo.name : 'root' }
   })
 
-  handle('agent:spawn', ({ workspaceId, taskId, repoId, agent, resumeSessionId }) => {
+  handle('agent:spawn', ({ workspaceId, scope, repoId, agent, resumeSessionId }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
-    return spawnAgent(workspace, taskId, repoId, agent, resumeSessionId)
+    return spawnAgent(workspace, scope, repoId, agent, resumeSessionId)
   })
   handle('agent:sessionHistory', async ({ limit }) => ({
     sessions: await listSessionHistory(limit ?? 100)
   }))
   handle('agent:sessionTranscript', ({ id }) => readTranscript(id))
-  handle('agent:blockedOps', async ({ taskId }) => ({ ops: await listBlockedOps(taskId) }))
-  handle('agent:approveRemote', async ({ workspaceId, taskId, op }) => {
+  handle('agent:blockedOps', async ({ workspaceId, scope }) => ({
+    ops: await listBlockedOps(workspaceId, scope)
+  }))
+  handle('agent:approveRemote', async ({ workspaceId, scope, op }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
-    const result = await approveAndRun(workspace, taskId, op)
+    const result = await approveAndRun(workspace, scope, op)
     await refreshPendingOps()
     return { exitCode: result.exitCode }
   })
@@ -239,47 +241,14 @@ export function registerIpcHandlers(): void {
     return searchFiles(workspace, query).then((results) => ({ results }))
   })
 
-  handle('diff:task', async ({ workspaceId, taskId, baseOverrides }) => {
+  handle('diff:context', async ({ workspaceId, scope, baseOverrides }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
-    const task = workspace.tasks.find((t) => t.id === taskId)
-    if (!task) throw new Error(`Unknown task: ${taskId}`)
-
-    const ready = task.worktrees.filter((wt) => wt.setupState === 'ready')
-    const settled = await Promise.allSettled(
-      ready.map(async (wt) => {
-        const repo = workspace.repos.find((r) => r.id === wt.repoId)
-        // precedence: explicit view override → the worktree's own base ref →
-        // repo default (covers records persisted before baseRef existed)
-        const base = baseOverrides?.[wt.id] ?? wt.baseRef ?? repo?.baseBranch ?? 'main'
-        if (baseOverrides?.[wt.id]) {
-          const check = await runGit(wt.path, ['rev-parse', '--verify', `${base}^{commit}`], {
-            allowFail: true
-          })
-          if (check.code !== 0) {
-            throw new Error(`Unknown ref '${base}' in ${repo?.name ?? wt.repoId}`)
-          }
-        }
-        return {
-          repoId: wt.repoId,
-          repoName: repo?.name ?? wt.repoId,
-          worktreeId: wt.id,
-          files: await listChangedFiles(wt.path, base)
-        }
-      })
-    )
-    return {
-      repos: settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []))
-    }
+    return { repos: await listContextDiffs(workspace, scope, baseOverrides) }
   })
-  handle('diff:file', async ({ workspaceId, taskId, worktreeId, path, baseRef }) => {
-    const workspace = getState().workspaces.find((w) => w.id === workspaceId)
-    const task = workspace?.tasks.find((t) => t.id === taskId)
-    const worktree = task?.worktrees.find((wt) => wt.id === worktreeId)
-    if (!workspace || !task || !worktree) throw new Error('Unknown diff target')
-    const repo = workspace.repos.find((r) => r.id === worktree.repoId)
-    const base = baseRef ?? worktree.baseRef ?? repo?.baseBranch ?? 'main'
-    return fileVersions(worktree.path, base, path)
+  handle('diff:file', async ({ target, path, baseRef }) => {
+    const { dir } = resolveCheckout(target)
+    return fileVersions(dir, baseRef, path)
   })
 
   // --- interactive git (user-initiated; audited via the onGitCall bridge) ---

@@ -6,14 +6,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startAgentActivityMonitor, __test } from '../../src/main/agents/activity'
 import { ensureClaudeActivityPlugin, codexActivityArgs } from '../../src/main/agents/hooks'
 import { ensureShims, shimDir } from '../../src/main/terminal/shim'
+import type { AgentExecutionScope } from '../../src/main/agents/scope'
 
 const execFileAsync = promisify(execFile)
-const taskIds: string[] = []
+const contexts: AgentExecutionScope[] = []
 
 describe('agent activity bridge', () => {
   afterEach(async () => {
     await Promise.all(
-      taskIds.splice(0).map((taskId) => rm(shimDir(taskId), { recursive: true, force: true }))
+      contexts.splice(0).map((context) => rm(shimDir(context), { recursive: true, force: true }))
     )
   })
 
@@ -27,14 +28,15 @@ describe('agent activity bridge', () => {
 
   it('delivers events written by the real generated hook shim', async () => {
     const taskId = `activity-${process.pid}-${Date.now()}`
-    taskIds.push(taskId)
-    await ensureShims(taskId)
+    const context = { workspaceId: 'activity-workspace', scope: { kind: 'task', taskId } } as const
+    contexts.push(context)
+    await ensureShims(context)
     const received: Array<{ activity: string; at: string }> = []
     const monitor = await startAgentActivityMonitor((activity, at) => {
       received.push({ activity, at })
     })
 
-    await execFileAsync(join(shimDir(taskId), 'gris-agent-status'), ['working'], {
+    await execFileAsync(join(shimDir(context), 'gris-agent-status'), ['working'], {
       env: { ...process.env, ...monitor.env }
     })
 

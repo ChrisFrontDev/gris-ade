@@ -243,11 +243,15 @@ export function GitPanel({
         )}
       </div>
 
-      {state.pendingRemoteOps.some((op) =>
-        workspace.tasks.some((t) => t.id === op.taskId)
+      {state.pendingRemoteOps.some(
+        (op) =>
+          op.workspaceId === workspace.id &&
+          (activeTask
+            ? op.scope.kind === 'task' && op.scope.taskId === activeTask.id
+            : op.scope.kind === 'primary')
       ) && (
         <div className="shrink-0 border-t border-border px-3 py-1.5 text-[10px] text-amber-400">
-          agents are waiting on remote-op approvals — see the task panel or mission control
+          agents are waiting on remote-op approvals — see the overview or mission control
         </div>
       )}
     </aside>

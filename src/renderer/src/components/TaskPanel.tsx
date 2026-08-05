@@ -21,7 +21,9 @@ function RemoteRequests({
 }): React.JSX.Element | null {
   const state = useAppState()
   const [busy, setBusy] = useState<string | null>(null)
-  const ops = (state?.pendingRemoteOps ?? []).filter((op) => op.taskId === task.id)
+  const ops = (state?.pendingRemoteOps ?? []).filter(
+    (op) => op.scope.kind === 'task' && op.scope.taskId === task.id
+  )
 
   if (ops.length === 0) return null
 
@@ -30,7 +32,7 @@ function RemoteRequests({
     try {
       await window.gris.invoke('agent:approveRemote', {
         workspaceId: workspace.id,
-        taskId: task.id,
+        scope: { kind: 'task', taskId: task.id },
         op: { ts: op.ts, command: op.command, cwd: op.cwd }
       })
     } finally {
@@ -290,7 +292,7 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                           void window.gris
                             .invoke('agent:spawn', {
                               workspaceId: workspace.id,
-                              taskId: task.id,
+                              scope: { kind: 'task', taskId: task.id },
                               repoId: worktree.repoId,
                               agent
                             })

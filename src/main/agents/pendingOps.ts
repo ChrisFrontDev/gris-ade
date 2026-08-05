@@ -17,12 +17,22 @@ const DEBOUNCE_MS = 300
 const FALLBACK_MS = 5000
 
 export async function refreshPendingOps(): Promise<void> {
-  const tasks = getState().workspaces.flatMap((ws) =>
-    ws.tasks.filter((t) => t.status === 'active').map((t) => ({ workspaceId: ws.id, taskId: t.id }))
-  )
+  const contexts = getState().workspaces.flatMap((workspace) => [
+    { workspaceId: workspace.id, scope: { kind: 'primary' } as const },
+    ...workspace.tasks
+      .filter((task) => task.status === 'active')
+      .map((task) => ({
+        workspaceId: workspace.id,
+        scope: { kind: 'task', taskId: task.id } as const
+      }))
+  ])
   const settled = await Promise.allSettled(
-    tasks.map(async ({ workspaceId, taskId }) =>
-      (await listBlockedOps(taskId)).map<PendingRemoteOp>((op) => ({ workspaceId, taskId, ...op }))
+    contexts.map(async ({ workspaceId, scope }) =>
+      (await listBlockedOps(workspaceId, scope)).map<PendingRemoteOp>((op) => ({
+        workspaceId,
+        scope,
+        ...op
+      }))
     )
   )
   const next = settled.flatMap((s) => (s.status === 'fulfilled' ? s.value : []))

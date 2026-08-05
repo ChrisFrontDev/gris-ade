@@ -25,6 +25,9 @@ vi.mock('../../src/main/agents/hooks', () => ({
 
 import { spawnAgent } from '../../src/main/agents/spawn'
 
+const TASK_SCOPE = { kind: 'task', taskId: 't1' } as const
+const PRIMARY_SCOPE = { kind: 'primary' } as const
+
 function makeWorkspace(): WorkspaceRoot {
   return {
     id: 'ws1',
@@ -84,7 +87,7 @@ describe('spawnAgent', () => {
 
   it('spawns inside a repo worktree when repoId is given', async () => {
     const ws = makeWorkspace()
-    const result = await spawnAgent(ws, 't1', 'r1', 'claude')
+    const result = await spawnAgent(ws, TASK_SCOPE, 'r1', 'claude')
     expect(result.cwd).toBe('/ws/worktrees/add-sso/svc-api')
     expect(result.label).toBe('claude · svc-api')
     expect(createPty).toHaveBeenCalledWith(
@@ -106,7 +109,7 @@ describe('spawnAgent', () => {
     expect(getState().agentSessions[0]).toMatchObject({
       title: 'claude · svc-api',
       cwd: '/ws/worktrees/add-sso/svc-api',
-      taskId: 't1',
+      scope: TASK_SCOPE,
       repoId: 'r1',
       worktreeId: 'wt1',
       activity: 'needs-input',
@@ -122,7 +125,7 @@ describe('spawnAgent', () => {
 
   it('spawns at the task root when repoId is omitted', async () => {
     const ws = makeWorkspace()
-    const result = await spawnAgent(ws, 't1', undefined, 'codex')
+    const result = await spawnAgent(ws, TASK_SCOPE, undefined, 'codex')
     expect(result.cwd).toBe('/ws/worktrees/add-sso/root')
     expect(result.label).toBe('codex · add-sso (root)')
     expect(createPty).toHaveBeenCalledWith(
@@ -143,7 +146,7 @@ describe('spawnAgent', () => {
     expect(session).toMatchObject({
       title: 'codex · add-sso (root)',
       cwd: '/ws/worktrees/add-sso/root',
-      taskId: 't1',
+      scope: TASK_SCOPE,
       agent: 'codex',
       activity: 'needs-input',
       status: 'running'
@@ -155,7 +158,7 @@ describe('spawnAgent', () => {
     const claudeId = '11111111-1111-4111-8111-111111111111'
     const codexId = '22222222-2222-4222-8222-222222222222'
 
-    await spawnAgent(ws, 't1', 'r1', 'claude', claudeId)
+    await spawnAgent(ws, TASK_SCOPE, 'r1', 'claude', claudeId)
     expect(createPty).toHaveBeenLastCalledWith(
       expect.objectContaining({
         args: [
@@ -169,7 +172,7 @@ describe('spawnAgent', () => {
     )
     expect(getState().agentSessions.at(-1)?.providerSessionId).toBe(claudeId)
 
-    await spawnAgent(ws, 't1', 'r1', 'codex', codexId)
+    await spawnAgent(ws, TASK_SCOPE, 'r1', 'codex', codexId)
     expect(createPty).toHaveBeenLastCalledWith(
       expect.objectContaining({
         args: [
@@ -187,7 +190,7 @@ describe('spawnAgent', () => {
 
   it('refuses unsafe provider session ids before creating a PTY', async () => {
     await expect(
-      spawnAgent(makeWorkspace(), 't1', 'r1', 'codex', '../another-session')
+      spawnAgent(makeWorkspace(), TASK_SCOPE, 'r1', 'codex', '../another-session')
     ).rejects.toThrow(/invalid provider session id/i)
     expect(createPty).not.toHaveBeenCalled()
   })
@@ -195,20 +198,50 @@ describe('spawnAgent', () => {
   it('refuses a root spawn while no worktree is ready', async () => {
     const ws = makeWorkspace()
     ws.tasks[0].worktrees[0].setupState = 'pending'
-    await expect(spawnAgent(ws, 't1', undefined, 'claude')).rejects.toThrow(/no ready worktree/i)
+    await expect(spawnAgent(ws, TASK_SCOPE, undefined, 'claude')).rejects.toThrow(/no ready worktree/i)
     expect(createPty).not.toHaveBeenCalled()
   })
 
   it('refuses a repo spawn when that repo has no ready worktree', async () => {
     const ws = makeWorkspace()
-    await expect(spawnAgent(ws, 't1', 'other-repo', 'claude')).rejects.toThrow(
-      /no ready worktree/i
+    await expect(spawnAgent(ws, TASK_SCOPE, 'other-repo', 'claude')).rejects.toThrow(
+      /unknown repository/i
     )
   })
 
   it('rejects an unknown task', async () => {
-    await expect(spawnAgent(makeWorkspace(), 'nope', undefined, 'claude')).rejects.toThrow(
+    await expect(spawnAgent(makeWorkspace(), { kind: 'task', taskId: 'nope' }, undefined, 'claude')).rejects.toThrow(
       /unknown task/i
     )
+  })
+
+  it('spawns managed agents in Primary at a registered repo or workspace root', async () => {
+    const workspace = makeWorkspace()
+    const repoResult = await spawnAgent(workspace, PRIMARY_SCOPE, 'r1', 'claude')
+    expect(repoResult).toMatchObject({
+      cwd: '/ws/svc-api',
+      label: 'claude · Primary · svc-api'
+    })
+    expect(getState().agentSessions.at(-1)).toMatchObject({
+      workspaceId: 'ws1',
+      scope: PRIMARY_SCOPE,
+      repoId: 'r1',
+      cwd: '/ws/svc-api'
+    })
+
+    const rootResult = await spawnAgent(workspace, PRIMARY_SCOPE, undefined, 'codex')
+    expect(rootResult).toMatchObject({ cwd: '/ws', label: 'codex · Primary (root)' })
+    expect(getState().agentSessions.at(-1)).toMatchObject({
+      scope: PRIMARY_SCOPE,
+      cwd: '/ws',
+      repoId: undefined,
+      worktreeId: undefined
+    })
+  })
+
+  it('refuses an unregistered repository in Primary', async () => {
+    await expect(
+      spawnAgent(makeWorkspace(), PRIMARY_SCOPE, 'not-registered', 'claude')
+    ).rejects.toThrow(/unknown repository/i)
   })
 })

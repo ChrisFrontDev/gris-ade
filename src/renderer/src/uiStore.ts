@@ -32,7 +32,7 @@ export type Tab =
   | { id: 'overview'; kind: 'overview'; label: string }
   | { id: 'mission'; kind: 'mission'; label: string }
   | { id: 'kanban'; kind: 'kanban'; label: string }
-  | { id: string; kind: 'review'; label: string; taskId: string; workspaceId: string }
+  | { id: string; kind: 'review'; label: string; taskId?: string; workspaceId: string }
   | {
       id: string
       kind: 'diff'
@@ -606,8 +606,12 @@ export function moveTab(id: string, opts: { toGroup?: string; beforeId?: string 
   })
 }
 
-export function openReviewTab(workspaceId: string, taskId: string, label: string): void {
-  const id = `review:${taskId}`
+export function openReviewTab(
+  workspaceId: string,
+  taskId: string | undefined,
+  label: string
+): void {
+  const id = `review:${workspaceId}:${taskId ?? 'primary'}`
   if (!state.tabs.some((t) => t.id === id)) {
     openTab({ id, kind: 'review', label, taskId, workspaceId })
   } else {

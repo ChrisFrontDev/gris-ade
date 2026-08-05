@@ -4,6 +4,7 @@ import type {
   AgentTranscriptMessage,
   WorkspaceRoot
 } from '@shared/types'
+import { agentSessionScope } from '@shared/agentScope'
 
 export interface AgentSessionListItem {
   session: AgentSessionRecord
@@ -50,9 +51,14 @@ export function agentNeedsInputCount(
   return sessions.filter(
     (session) =>
       session.workspaceId === workspaceId &&
-      (taskId === undefined || session.taskId === taskId) &&
+      (taskId === undefined || sessionBelongsToTask(session, taskId)) &&
       agentAttentionGroup(session) === 'needs-input'
   ).length
+}
+
+function sessionBelongsToTask(session: AgentSessionRecord, taskId: string): boolean {
+  const scope = agentSessionScope(session)
+  return scope.kind === 'task' && scope.taskId === taskId
 }
 
 const ATTENTION_RANK: Record<AgentAttentionGroup, number> = {
@@ -105,7 +111,8 @@ export function scopedAgentSessions(
   ]
     .filter(
       ({ session }) =>
-        session.workspaceId === workspaceId && (taskId === undefined || session.taskId === taskId)
+        session.workspaceId === workspaceId &&
+        (taskId === undefined || sessionBelongsToTask(session, taskId))
     )
     .sort((a, b) => {
       const attention =
@@ -127,8 +134,22 @@ export function agentSessionCardTitle(
   if (structuredTitle?.trim()) return structuredTitle.trim()
   const explicit = session.title?.trim()
   if (explicit && !new RegExp(`^${session.agent}\\s*·`, 'i').test(explicit)) return explicit
-  const task = workspace?.tasks.find((candidate) => candidate.id === session.taskId)
+  const scope = agentSessionScope(session)
+  const task =
+    scope.kind === 'task'
+      ? workspace?.tasks.find((candidate) => candidate.id === scope.taskId)
+      : undefined
   return task?.title ?? agentSessionTitle(session, workspace)
+}
+
+export function agentSessionContextLabel(
+  session: AgentSessionRecord,
+  workspace?: WorkspaceRoot
+): string {
+  const scope = agentSessionScope(session)
+  if (scope.kind === 'primary') return 'Primary'
+  const task = workspace?.tasks.find((candidate) => candidate.id === scope.taskId)
+  return task ? `Task · ${task.slug}` : `Task · ${scope.taskId.slice(0, 8)}`
 }
 
 export function agentSessionActivityLabel(
@@ -160,11 +181,19 @@ export function agentSessionTitle(
   workspace?: WorkspaceRoot
 ): string {
   if (session.title?.trim()) return session.title.trim()
-  const task = workspace?.tasks.find((candidate) => candidate.id === session.taskId)
+  const scope = agentSessionScope(session)
+  const task =
+    scope.kind === 'task'
+      ? workspace?.tasks.find((candidate) => candidate.id === scope.taskId)
+      : undefined
   if (session.repoId) {
     const repo = workspace?.repos.find((candidate) => candidate.id === session.repoId)
-    return `${session.agent} · ${repo?.name ?? session.repoId.slice(0, 8)}`
+    return scope.kind === 'primary'
+      ? `${session.agent} · Primary · ${repo?.name ?? session.repoId.slice(0, 8)}`
+      : `${session.agent} · ${repo?.name ?? session.repoId.slice(0, 8)}`
   }
   if (task) return `${session.agent} · ${task.slug} (root)`
-  return `${session.agent} · session ${session.id.slice(0, 8)}`
+  return scope.kind === 'primary'
+    ? `${session.agent} · Primary (root)`
+    : `${session.agent} · session ${session.id.slice(0, 8)}`
 }

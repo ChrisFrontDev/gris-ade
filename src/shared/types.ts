@@ -204,6 +204,10 @@ export type SyncResult =
       message: string
     }
 
+/** Durable working context for a managed agent. Primary means the registered
+ * workspace and its primary repository checkouts; task means its worktrees. */
+export type AgentScope = { kind: 'primary' } | { kind: 'task'; taskId: string }
+
 /** A live agent PTY session. id doubles as the pty id. Transient. */
 export interface AgentSessionRecord {
   id: string
@@ -212,8 +216,11 @@ export interface AgentSessionRecord {
   /** Launch directory, persisted so provider-native history can be resolved after restart/cleanup. */
   cwd?: string
   workspaceId: string
-  taskId: string
-  /** absent = the agent was launched at the task's effective root, not in one repo */
+  /** Present on every new record. Optional only while reading legacy history. */
+  scope?: AgentScope
+  /** Legacy task-only scope written before AgentScope existed. */
+  taskId?: string
+  /** absent = the agent was launched at the context root, not in one repo */
   repoId?: string
   worktreeId?: string
   agent: 'claude' | 'codex'
@@ -272,7 +279,7 @@ export interface AgentSessionTranscript {
  *  ts/command/cwd is the identity triple agent:approveRemote expects. */
 export interface PendingRemoteOp {
   workspaceId: string
-  taskId: string
+  scope: AgentScope
   ts: string
   command: string
   cwd: string

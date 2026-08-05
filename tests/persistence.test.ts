@@ -27,7 +27,7 @@ describe('persistence strips transient state', () => {
     state.agentSessions.push({
       id: 'p1',
       workspaceId: 'w',
-      taskId: 't',
+      scope: { kind: 'task', taskId: 't' },
       repoId: 'r1',
       worktreeId: 'wt1',
       agent: 'claude',
@@ -36,7 +36,7 @@ describe('persistence strips transient state', () => {
     })
     state.pendingRemoteOps.push({
       workspaceId: 'w',
-      taskId: 't',
+      scope: { kind: 'task', taskId: 't' },
       ts: 'now',
       command: 'git push',
       cwd: '/x'

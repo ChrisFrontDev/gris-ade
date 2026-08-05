@@ -4,6 +4,7 @@ import type {
   RepoGitStatus,
   TaskRecord
 } from './types'
+import { agentSessionScope } from './agentScope'
 
 /**
  * Kanban column derivation — a product decision, like KIND_PRIORITY in
@@ -29,7 +30,10 @@ export function deriveColumn(
   }
 ): BoardColumn {
   if (task.status !== 'active') return 'done'
-  const sessions = args.agentSessions.filter((s) => s.taskId === task.id)
+  const sessions = args.agentSessions.filter((session) => {
+    const scope = agentSessionScope(session)
+    return scope.kind === 'task' && scope.taskId === task.id
+  })
   if (sessions.some((s) => s.status === 'running')) return 'in-progress'
   const hasWork = task.worktrees.some((wt) => {
     const status = args.worktreeGitStatus[wt.id]

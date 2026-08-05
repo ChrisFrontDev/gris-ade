@@ -10,6 +10,7 @@ export function AgentSessionMenu({
   hasConversation,
   hasTerminalReplay,
   canReveal,
+  revealLabel,
   onOpenTerminal,
   onOpenConversation,
   onOpenTerminalReplay,
@@ -22,6 +23,7 @@ export function AgentSessionMenu({
   hasConversation: boolean
   hasTerminalReplay: boolean
   canReveal: boolean
+  revealLabel: string
   onOpenTerminal: () => void
   onOpenConversation: () => void
   onOpenTerminalReplay: () => void
@@ -86,7 +88,7 @@ export function AgentSessionMenu({
           disabled={!canReveal}
           onClick={() => run(onReveal)}
         >
-          <FolderOpen size={13} /> Reveal worktree
+          <FolderOpen size={13} /> Reveal {revealLabel}
         </button>
       </div>
     </>

@@ -1,10 +1,12 @@
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app } from 'electron'
+import type { AgentExecutionScope } from '../agents/scope'
+import { agentScopeStorageKey } from '../agents/scope'
 
 /**
- * Per-task PATH shims for `git` and `gh`. Every invocation in an agent PTY
- * is appended to the task's audit JSONL; remote operations (push/pull/
+ * Per-context PATH shims for `git` and `gh`. Every invocation in an agent PTY
+ * is appended to the context's audit JSONL; remote operations (push/pull/
  * merge/rebase, gh pr create) exit 1 with an explanation unless the user
  * explicitly approved by setting GRIS_ADE_ALLOW_REMOTE=1 for that run.
  *
@@ -12,12 +14,16 @@ import { app } from 'electron'
  * transcript scan). This is audit-first defense in depth, not a sandbox.
  */
 
-export function shimDir(taskId: string): string {
-  return join(app.getPath('userData'), 'shims', taskId)
+export function shimDir(context: AgentExecutionScope): string {
+  return join(app.getPath('userData'), 'shims', agentScopeStorageKey(context))
 }
 
-export function auditFile(taskId: string): string {
-  return join(app.getPath('userData'), 'audit', `task-${taskId}.jsonl`)
+export function auditFile(context: AgentExecutionScope): string {
+  const name =
+    context.scope.kind === 'task'
+      ? `task-${context.scope.taskId}.jsonl`
+      : `primary-${context.workspaceId}.jsonl`
+  return join(app.getPath('userData'), 'audit', name)
 }
 
 // Resolving the real binary is subtle: macOS ships bash 3.2, whose
@@ -63,8 +69,8 @@ case "$1" in
     ;;
 esac
 
-printf '{"ts":"%s","source":"shim","taskId":"%s","cwd":"%s","command":"git %s","blocked":%s}\\n' \\
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(esc "\${GRIS_ADE_TASK_ID:-}")" "$(esc "$PWD")" "$(esc "$*")" "$BLOCKED" >> "$AUDIT"
+printf '{"ts":"%s","source":"shim","workspaceId":"%s","scopeKind":"%s","taskId":"%s","cwd":"%s","command":"git %s","blocked":%s}\\n' \\
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(esc "\${GRIS_ADE_WORKSPACE_ID:-}")" "$(esc "\${GRIS_ADE_SCOPE_KIND:-}")" "$(esc "\${GRIS_ADE_TASK_ID:-}")" "$(esc "$PWD")" "$(esc "$*")" "$BLOCKED" >> "$AUDIT"
 
 if [ "$BLOCKED" = "true" ]; then
   echo "gris-ade: 'git $1' is blocked in agent sessions." >&2
@@ -88,8 +94,8 @@ if [ "$1" = "pr" ] && [ "$2" = "create" ] && [ "\${GRIS_ADE_ALLOW_REMOTE:-0}" !=
   BLOCKED=true
 fi
 
-printf '{"ts":"%s","source":"shim","taskId":"%s","cwd":"%s","command":"gh %s","blocked":%s}\\n' \\
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(esc "\${GRIS_ADE_TASK_ID:-}")" "$(esc "$PWD")" "$(esc "$*")" "$BLOCKED" >> "$AUDIT"
+printf '{"ts":"%s","source":"shim","workspaceId":"%s","scopeKind":"%s","taskId":"%s","cwd":"%s","command":"gh %s","blocked":%s}\\n' \\
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(esc "\${GRIS_ADE_WORKSPACE_ID:-}")" "$(esc "\${GRIS_ADE_SCOPE_KIND:-}")" "$(esc "\${GRIS_ADE_TASK_ID:-}")" "$(esc "$PWD")" "$(esc "$*")" "$BLOCKED" >> "$AUDIT"
 
 if [ "$BLOCKED" = "true" ]; then
   echo "gris-ade: 'gh pr create' is blocked in agent sessions — ask the user." >&2
@@ -112,8 +118,8 @@ if [ -z "$EVENT_FILE" ]; then exit 0; fi
 printf '{"activity":"%s","at":"%s"}\\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$EVENT_FILE"
 `
 
-export async function ensureShims(taskId: string): Promise<string> {
-  const dir = shimDir(taskId)
+export async function ensureShims(context: AgentExecutionScope): Promise<string> {
+  const dir = shimDir(context)
   await mkdir(dir, { recursive: true })
   await mkdir(join(app.getPath('userData'), 'audit'), { recursive: true })
   await writeFile(join(dir, 'git'), GIT_SHIM)
@@ -126,10 +132,12 @@ export async function ensureShims(taskId: string): Promise<string> {
 }
 
 /** Environment for an agent PTY: shims first on PATH plus audit routing. */
-export function shimEnv(taskId: string): Record<string, string> {
+export function shimEnv(context: AgentExecutionScope): Record<string, string> {
   return {
-    PATH: `${shimDir(taskId)}:${process.env.PATH ?? ''}`,
-    GRIS_ADE_TASK_ID: taskId,
-    GRIS_ADE_AUDIT_FILE: auditFile(taskId)
+    PATH: `${shimDir(context)}:${process.env.PATH ?? ''}`,
+    GRIS_ADE_WORKSPACE_ID: context.workspaceId,
+    GRIS_ADE_SCOPE_KIND: context.scope.kind,
+    GRIS_ADE_TASK_ID: context.scope.kind === 'task' ? context.scope.taskId : '',
+    GRIS_ADE_AUDIT_FILE: auditFile(context)
   }
 }
