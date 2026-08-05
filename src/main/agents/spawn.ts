@@ -5,6 +5,7 @@ import { appendTranscriptChunk, recordSessionExit, recordSessionStart } from './
 import { startAgentActivityMonitor } from './activity'
 import { codexActivityArgs, ensureClaudeActivityPlugin } from './hooks'
 import { markAgentActivity, markAgentExited, registerAgentSession } from './sessions'
+import { captureAgentCheckpoint, persistAgentCheckpoint } from './checkpoint'
 
 export type AgentCli = 'claude' | 'codex'
 const PROVIDER_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{7,127}$/i
@@ -76,6 +77,19 @@ export async function spawnAgent(
     label = scope.kind === 'task' ? `${agent} · ${task!.slug} (root)` : `${agent} · Primary (root)`
   }
 
+  const checkpointTargets = repoId
+    ? [{ repoId, worktreeId, dir: cwd }]
+    : scope.kind === 'primary'
+      ? workspace.repos.map((repo) => ({ repoId: repo.id, dir: repo.path }))
+      : task!.worktrees
+          .filter((worktree) => worktree.setupState === 'ready')
+          .map((worktree) => ({
+            repoId: worktree.repoId,
+            worktreeId: worktree.id,
+            dir: worktree.path
+          }))
+  const capturedCheckpoint = await captureAgentCheckpoint(checkpointTargets)
+
   const executionScope = { workspaceId: workspace.id, scope }
   await ensureShims(executionScope)
   let id = ''
@@ -103,6 +117,16 @@ export async function spawnAgent(
     activityMonitor.dispose()
     throw cause
   }
+  let launchCheckpoint
+  if (capturedCheckpoint) {
+    try {
+      await persistAgentCheckpoint(id, capturedCheckpoint)
+      launchCheckpoint = capturedCheckpoint.checkpoint
+    } catch {
+      // An unavailable app-data snapshot must not turn checkpointing into a
+      // launch gate. This session simply omits agent-specific review.
+    }
+  }
   const record = registerAgentSession({
     id,
     title: label,
@@ -112,6 +136,7 @@ export async function spawnAgent(
     repoId,
     worktreeId,
     agent,
+    launchCheckpoint,
     providerSessionId: resumeSessionId
   })
   void recordSessionStart(record)

@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceRoot } from '../../src/shared/types'
+import type { CapturedAgentCheckpoint } from '../../src/main/agents/checkpoint'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
 import { getState, replaceState } from '../../src/main/store'
 
 // hermetic: no real PTY or shim files — capture what spawnAgent asked for
 const createPty = vi.fn((_opts: unknown) => ({ id: `pty-${createPty.mock.calls.length}` }))
+const captureAgentCheckpoint = vi.fn(
+  async (_targets: unknown): Promise<CapturedAgentCheckpoint | undefined> => undefined
+)
+const persistAgentCheckpoint = vi.fn(async (_id: string, _checkpoint: unknown) => {})
 vi.mock('../../src/main/terminal/pty', () => ({
   createPty: (opts: unknown) => createPty(opts)
 }))
@@ -21,6 +26,11 @@ vi.mock('../../src/main/agents/activity', () => ({
 vi.mock('../../src/main/agents/hooks', () => ({
   ensureClaudeActivityPlugin: vi.fn(async () => '/gris/claude-plugin'),
   codexActivityArgs: vi.fn(() => ['--dangerously-bypass-hook-trust', '-c', 'hooks=gris'])
+}))
+vi.mock('../../src/main/agents/checkpoint', () => ({
+  captureAgentCheckpoint: (targets: unknown) => captureAgentCheckpoint(targets),
+  persistAgentCheckpoint: (id: string, checkpoint: unknown) =>
+    persistAgentCheckpoint(id, checkpoint)
 }))
 
 import { spawnAgent } from '../../src/main/agents/spawn'
@@ -83,6 +93,8 @@ describe('spawnAgent', () => {
   beforeEach(() => {
     replaceState(structuredClone(INITIAL_APP_STATE))
     createPty.mockClear()
+    captureAgentCheckpoint.mockClear()
+    persistAgentCheckpoint.mockClear()
   })
 
   it('spawns inside a repo worktree when repoId is given', async () => {
@@ -115,6 +127,13 @@ describe('spawnAgent', () => {
       activity: 'needs-input',
       status: 'running'
     })
+    expect(captureAgentCheckpoint).toHaveBeenLastCalledWith([
+      {
+        repoId: 'r1',
+        worktreeId: 'wt1',
+        dir: '/ws/worktrees/add-sso/svc-api'
+      }
+    ])
 
     const options = createPty.mock.calls[0][0] as {
       onInput: (id: string, data: string) => void
@@ -151,6 +170,13 @@ describe('spawnAgent', () => {
       activity: 'needs-input',
       status: 'running'
     })
+    expect(captureAgentCheckpoint).toHaveBeenLastCalledWith([
+      {
+        repoId: 'r1',
+        worktreeId: 'wt1',
+        dir: '/ws/worktrees/add-sso/svc-api'
+      }
+    ])
   })
 
   it('resumes provider-native conversations with safe provider-specific arguments', async () => {
@@ -228,6 +254,9 @@ describe('spawnAgent', () => {
       repoId: 'r1',
       cwd: '/ws/svc-api'
     })
+    expect(captureAgentCheckpoint).toHaveBeenLastCalledWith([
+      { repoId: 'r1', worktreeId: undefined, dir: '/ws/svc-api' }
+    ])
 
     const rootResult = await spawnAgent(workspace, PRIMARY_SCOPE, undefined, 'codex')
     expect(rootResult).toMatchObject({ cwd: '/ws', label: 'codex · Primary (root)' })
@@ -237,11 +266,34 @@ describe('spawnAgent', () => {
       repoId: undefined,
       worktreeId: undefined
     })
+    expect(captureAgentCheckpoint).toHaveBeenLastCalledWith([
+      { repoId: 'r1', dir: '/ws/svc-api' }
+    ])
   })
 
   it('refuses an unregistered repository in Primary', async () => {
     await expect(
       spawnAgent(makeWorkspace(), PRIMARY_SCOPE, 'not-registered', 'claude')
     ).rejects.toThrow(/unknown repository/i)
+  })
+
+  it('captures before PTY creation and stores the checkpoint on the session', async () => {
+    const checkpoint = {
+      checkpoint: {
+        version: 1 as const,
+        capturedAt: '2026-08-05T12:00:00.000Z',
+        repos: [{ repoId: 'r1', head: 'abc123', files: [] }]
+      },
+      snapshots: []
+    }
+    captureAgentCheckpoint.mockResolvedValueOnce(checkpoint)
+
+    await spawnAgent(makeWorkspace(), PRIMARY_SCOPE, 'r1', 'codex')
+
+    expect(captureAgentCheckpoint.mock.invocationCallOrder[0]).toBeLessThan(
+      createPty.mock.invocationCallOrder[0]
+    )
+    expect(persistAgentCheckpoint).toHaveBeenCalledWith('pty-1', checkpoint)
+    expect(getState().agentSessions.at(-1)?.launchCheckpoint).toEqual(checkpoint.checkpoint)
   })
 })

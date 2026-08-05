@@ -12,8 +12,8 @@ interface RepoDiff {
   repoId: string
   repoName: string
   target: GitTarget
-  overrideKey: string
-  recordedBase: string
+  overrideKey?: string
+  recordedBase?: string
   files: Array<{
     path: string
     status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
@@ -38,10 +38,12 @@ interface Selected {
 export function ReviewView({
   workspace,
   scope,
+  agentSessionId,
   onClose
 }: {
   workspace: WorkspaceRoot
   scope: AgentScope
+  agentSessionId?: string
   onClose: () => void
 }): React.JSX.Element {
   const task =
@@ -60,17 +62,19 @@ export function ReviewView({
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
-      const result = await window.gris.invoke('diff:context', {
-        workspaceId: workspace.id,
-        scope,
-        baseOverrides
-      })
+      const result = agentSessionId
+        ? await window.gris.invoke('diff:agent', { sessionId: agentSessionId })
+        : await window.gris.invoke('diff:context', {
+            workspaceId: workspace.id,
+            scope,
+            baseOverrides
+          })
       setRepos(result.repos)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [workspace.id, scope, baseOverrides])
+  }, [agentSessionId, workspace.id, scope, baseOverrides])
 
   useEffect(() => {
     void refresh()
@@ -78,12 +82,18 @@ export function ReviewView({
   }, [refresh])
 
   async function select(repo: RepoDiff, path: string): Promise<void> {
-    const versions = await window.gris.invoke('diff:file', {
-      target: repo.target,
-      path,
-      baseRef: baseOverrides[repo.overrideKey] ?? repo.recordedBase
-    })
-    setSelected({ overrideKey: repo.overrideKey, path, ...versions })
+    const versions = agentSessionId
+      ? await window.gris.invoke('diff:agentFile', {
+          sessionId: agentSessionId,
+          target: repo.target,
+          path
+        })
+      : await window.gris.invoke('diff:file', {
+          target: repo.target,
+          path,
+          baseRef: baseOverrides[repo.overrideKey!] ?? repo.recordedBase!
+        })
+    setSelected({ overrideKey: repo.overrideKey ?? repo.repoId, path, ...versions })
   }
 
   const visibleRepos = repos?.map((repo) => ({
@@ -103,7 +113,8 @@ export function ReviewView({
           </span>
         </button>
         <h2 className="text-[15px] font-semibold">
-          Review — {scope.kind === 'primary' ? 'Primary checkouts' : (task?.title ?? scope.taskId)}
+          {agentSessionId ? 'Review agent changes' : 'Review'} —{' '}
+          {scope.kind === 'primary' ? 'Primary checkouts' : (task?.title ?? scope.taskId)}
         </h2>
         <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
           <input
@@ -131,12 +142,17 @@ export function ReviewView({
           ) : visibleRepos.every((r) => r.files.length === 0) ? (
             <p className="text-xs text-muted-foreground">
               {scope.kind === 'primary'
-                ? 'No changes in Primary checkouts.'
-                : 'No changes in this task yet.'}
+                ? agentSessionId
+                  ? 'No changes since this agent launched in Primary.'
+                  : 'No changes in Primary checkouts.'
+                : agentSessionId
+                  ? 'No changes since this agent launched in the task.'
+                  : 'No changes in this task yet.'}
             </p>
           ) : (
             visibleRepos.map((repo) => {
-              const override = baseOverrides[repo.overrideKey]
+              const key = repo.overrideKey ?? repo.repoId
+              const override = baseOverrides[key]
               const baseRef = override ?? repo.recordedBase
               return (
                 <div key={repo.repoId} className="mb-4">
@@ -161,32 +177,34 @@ export function ReviewView({
                     >
                       <GitBranch size={11} />
                     </button>
-                    <button
-                      className={cn(
-                        'ml-auto rounded px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case',
-                        override
-                          ? 'bg-primary/20 text-primary'
-                          : 'bg-accent text-muted-foreground hover:text-foreground'
-                      )}
-                      title={
-                        (override
-                          ? `comparing against '${override}' (view override — recorded base is '${repo.recordedBase}')`
-                          : `changes compared against merge-base(${baseRef}, HEAD)`) +
-                        (scope.kind === 'task'
-                          ? '\nclick to pick another ref (compare once or set as base)'
-                          : '\nclick to compare against another ref')
-                      }
-                      onClick={(e) =>
-                        setPickingBase({
-                          overrideKey: repo.overrideKey,
-                          anchor: e.currentTarget.getBoundingClientRect()
-                        })
-                      }
-                    >
-                      vs {baseRef}
-                      {override && ' *'}
-                    </button>
-                    {pickingBase?.overrideKey === repo.overrideKey && (
+                    {!agentSessionId && baseRef && (
+                      <button
+                        className={cn(
+                          'ml-auto rounded px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case',
+                          override
+                            ? 'bg-primary/20 text-primary'
+                            : 'bg-accent text-muted-foreground hover:text-foreground'
+                        )}
+                        title={
+                          (override
+                            ? `comparing against '${override}' (view override — recorded base is '${repo.recordedBase}')`
+                            : `changes compared against merge-base(${baseRef}, HEAD)`) +
+                          (scope.kind === 'task'
+                            ? '\nclick to pick another ref (compare once or set as base)'
+                            : '\nclick to compare against another ref')
+                        }
+                        onClick={(e) =>
+                          setPickingBase({
+                            overrideKey: key,
+                            anchor: e.currentTarget.getBoundingClientRect()
+                          })
+                        }
+                      >
+                        vs {baseRef}
+                        {override && ' *'}
+                      </button>
+                    )}
+                    {!agentSessionId && pickingBase?.overrideKey === key && baseRef && (
                       <BranchPicker
                         target={repo.target}
                         current={baseRef}
@@ -204,14 +222,14 @@ export function ReviewView({
                             // the persisted base is now authoritative — drop any stale lens
                             setBaseOverrides((prev) => {
                               const next = { ...prev }
-                              delete next[repo.overrideKey]
+                              delete next[key]
                               return next
                             })
                           } else {
                             setBaseOverrides((prev) => {
                               const next = { ...prev }
-                              if (ref === repo.recordedBase) delete next[repo.overrideKey]
-                              else next[repo.overrideKey] = ref
+                              if (ref === repo.recordedBase) delete next[key]
+                              else next[key] = ref
                               return next
                             })
                           }
@@ -230,7 +248,7 @@ export function ReviewView({
                           <button
                             className={cn(
                               'flex w-full min-w-0 items-baseline gap-1.5 rounded px-2 py-1 text-left font-mono text-xs hover:bg-accent',
-                              selected?.overrideKey === repo.overrideKey &&
+                              selected?.overrideKey === key &&
                                 selected?.path === file.path &&
                                 'bg-accent'
                             )}

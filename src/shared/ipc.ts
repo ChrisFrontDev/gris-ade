@@ -238,6 +238,30 @@ export interface Actions {
       }>
     }
   }
+  /** Changes made after one agent launch, excluding its pre-launch dirt. */
+  'diff:agent': {
+    req: { sessionId: string }
+    res: {
+      workspaceId: string
+      scope: AgentScope
+      repos: Array<{
+        repoId: string
+        repoName: string
+        target: GitTarget
+        files: Array<{
+          path: string
+          status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
+          additions: number
+          deletions: number
+        }>
+      }>
+    }
+  }
+  /** Launch-time/current contents for an agent-specific changed file. */
+  'diff:agentFile': {
+    req: { sessionId: string; target: GitTarget; path: string }
+    res: { before: string; after: string; binary: boolean }
+  }
   /** Before/after contents of one file for the Monaco diff editor. */
   'diff:file': {
     req: {

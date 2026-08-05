@@ -51,6 +51,25 @@ describe('agent session history', () => {
     expect(entry?.hasTranscript).toBe(false)
   })
 
+  it('preserves launch checkpoints while legacy records remain readable', async () => {
+    const id = randomUUID()
+    await recordSessionStart({
+      ...makeRecord(id),
+      launchCheckpoint: {
+        version: 1,
+        capturedAt: '2026-08-05T12:00:00.000Z',
+        repos: [{ repoId: 'repo', worktreeId: 'wt', head: 'abc123', files: [] }]
+      }
+    })
+
+    const entry = (await listSessionHistory(1000)).find((session) => session.id === id)
+    expect(entry?.launchCheckpoint).toMatchObject({
+      version: 1,
+      repos: [{ repoId: 'repo', worktreeId: 'wt', head: 'abc123' }]
+    })
+    expect(entry?.taskId).toBe('task')
+  })
+
   it('a start with no exit and no live session folds to exited/unknown (crash path)', async () => {
     const id = randomUUID()
     await recordSessionStart(makeRecord(id))

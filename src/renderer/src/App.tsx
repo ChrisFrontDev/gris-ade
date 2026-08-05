@@ -546,6 +546,7 @@ function ContextSurface({
                   ? { kind: 'task', taskId: activeTab.taskId }
                   : { kind: 'primary' }
               }
+              agentSessionId={activeTab.sessionId}
               onClose={() => closeTab(activeTab.id)}
             />
           )}

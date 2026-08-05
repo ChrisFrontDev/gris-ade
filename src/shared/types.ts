@@ -208,6 +208,33 @@ export type SyncResult =
  * workspace and its primary repository checkouts; task means its worktrees. */
 export type AgentScope = { kind: 'primary' } | { kind: 'task'; taskId: string }
 
+/** One working-copy path that differed from HEAD before an agent launched.
+ * The content payload lives in app data rather than the append-only history. */
+export interface AgentCheckpointFile {
+  path: string
+  exists: boolean
+  /** Git blob id of the launch-time working-copy content, when readable. */
+  hash?: string
+  size?: number
+  /** False for oversized/unsupported files; change detection still uses hash. */
+  snapshotStored: boolean
+}
+
+export interface AgentCheckpointRepo {
+  repoId: string
+  worktreeId?: string
+  /** Exact launch commit; null supports repositories with an unborn branch. */
+  head: string | null
+  files: AgentCheckpointFile[]
+}
+
+/** Read-only working-copy baseline captured before the managed PTY starts. */
+export interface AgentLaunchCheckpoint {
+  version: 1
+  capturedAt: string
+  repos: AgentCheckpointRepo[]
+}
+
 /** A live agent PTY session. id doubles as the pty id. Transient. */
 export interface AgentSessionRecord {
   id: string
@@ -224,6 +251,8 @@ export interface AgentSessionRecord {
   repoId?: string
   worktreeId?: string
   agent: 'claude' | 'codex'
+  /** Present for launches made after agent-specific review was introduced. */
+  launchCheckpoint?: AgentLaunchCheckpoint
   /** Native provider session identity when this launch resumes a known conversation. */
   providerSessionId?: string
   /** Current turn-level attention state. Optional for history written by older app versions. */

@@ -21,6 +21,7 @@ import {
   resolveCodexSession,
   type CodexSessionDocument
 } from './codexSession'
+import { pruneAgentCheckpoints } from './checkpoint'
 import { transcriptPreview } from './transcriptSummary'
 
 /**
@@ -390,6 +391,12 @@ export async function listSessionHistory(limit = 100): Promise<AgentSessionHisto
   return entries.slice(0, limit)
 }
 
+/** Resolve one durable or live session without applying the history list cap. */
+export async function findAgentSession(id: string): Promise<AgentSessionRecord | undefined> {
+  const live = getState().agentSessions.find((session) => session.id === id)
+  return live ?? (await foldIndex()).get(id)
+}
+
 export async function readTranscript(
   id: string
 ): Promise<AgentSessionTranscript> {
@@ -483,7 +490,7 @@ export async function pruneHistory(keep = MAX_SESSIONS): Promise<void> {
   try {
     files = await readdir(transcriptsDir())
   } catch {
-    return
+    files = []
   }
   for (const file of files) {
     const id = file.replace(/\.txt$/, '')
@@ -491,4 +498,5 @@ export async function pruneHistory(keep = MAX_SESSIONS): Promise<void> {
       await rm(join(transcriptsDir(), file), { force: true }).catch(() => {})
     }
   }
+  await pruneAgentCheckpoints(keptIds)
 }

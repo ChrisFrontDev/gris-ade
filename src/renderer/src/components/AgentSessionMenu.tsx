@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { FolderOpen, Play, ScrollText, SquareTerminal } from 'lucide-react'
+import { FileDiff, FolderOpen, Play, ScrollText, SquareTerminal } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** Compact overflow actions for one agent-history row. */
@@ -9,11 +9,13 @@ export function AgentSessionMenu({
   hasTerminal,
   hasConversation,
   hasTerminalReplay,
+  canReview,
   canReveal,
   revealLabel,
   onOpenTerminal,
   onOpenConversation,
   onOpenTerminalReplay,
+  onReview,
   onReveal,
   onClose
 }: {
@@ -22,11 +24,13 @@ export function AgentSessionMenu({
   hasTerminal: boolean
   hasConversation: boolean
   hasTerminalReplay: boolean
+  canReview: boolean
   canReveal: boolean
   revealLabel: string
   onOpenTerminal: () => void
   onOpenConversation: () => void
   onOpenTerminalReplay: () => void
+  onReview: () => void
   onReveal: () => void
   onClose: () => void
 }): React.JSX.Element {
@@ -81,6 +85,9 @@ export function AgentSessionMenu({
           onClick={() => run(onOpenTerminalReplay)}
         >
           <SquareTerminal size={13} /> Open terminal replay
+        </button>
+        <button className={row} disabled={!canReview} onClick={() => run(onReview)}>
+          <FileDiff size={13} /> Review this agent’s changes
         </button>
         <div className="my-1 border-t border-border" />
         <button

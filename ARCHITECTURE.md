@@ -17,7 +17,7 @@ The main process owns all privileged effects:
 - `workspace/`: workspace config, discovery, registration, ownership, and file access.
 - `tasks/`: task planning/creation/retry, effective-root computation, task metadata, and cleanup.
 - `git/`: command execution, locks, status, diff, worktrees, branches, staging, commit history, and sync.
-- `agents/`: agent spawning, session history, approvals, and blocked-operation observation.
+- `agents/`: agent spawning, read-only launch checkpoints, session history, approvals, and blocked-operation observation.
 - `terminal/`: PTY lifecycle and audited Git/`gh` shims.
 - `commands/`: scoped command execution and audit records.
 - `usage/`: Claude/Codex usage polling.
@@ -54,7 +54,7 @@ Key UI areas are:
 - `components/AgentPanel.tsx`: active-context session history with summaries, metadata, details, and live/transcript actions.
 - `components/AgentSessionMenu.tsx`: anchored overflow actions for one session row.
 - `components/TranscriptTab.tsx`: provider-native read-only conversation with a separately labeled, explicit raw terminal replay.
-- `screens/ReviewView.tsx`: task diffs grouped by repository.
+- `screens/ReviewView.tsx`: context and launch-checkpoint diffs grouped by repository.
 - `screens/WorkspaceView.tsx`: repository table, active tasks, and scoped commands.
 - `screens/MissionControlView.tsx`: cross-workspace attention and agent status.
 
@@ -70,7 +70,7 @@ Key UI areas are:
 
 ## State model
 
-`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data. New managed-agent records carry a discriminated `AgentScope` (`primary` or `task`); the optional legacy `taskId` field is read only for durable history compatibility.
+`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data. New managed-agent records carry a discriminated `AgentScope` (`primary` or `task`); the optional legacy `taskId` field is read only for durable history compatibility. New launches also carry checkpoint metadata: the exact launch commit plus hashes for paths already dirty at launch.
 
 Durable configuration and records are persisted as JSON under Electron's user-data directory. Writes use a temporary file followed by atomic rename. Git status, agent sessions, approvals, usage, violations, and recent command/test data are transient and re-derived after restart.
 
@@ -132,6 +132,8 @@ Ownership resolution uses the nearest repository root, preventing a parent repos
 
 All application Git effects go through `src/main/git/exec.ts` and repository-level locking. Renderer actions identify a `GitTarget` (`workspaceId`, `repoId`, optional `worktreeId`); the main process resolves the real checkout path. The shared context-review projection derives Primary targets only from registered repositories and task targets only from ready recorded worktrees.
 
+Before a managed PTY starts, `agents/checkpoint.ts` captures each relevant checkout's `HEAD` and the working-copy content of paths that already differ from it. Capture runs only read-only Git and filesystem operations. Snapshot payloads live outside the append-only history index under `userData/sessions/checkpoints`; history stores serializable hashes and target metadata. Agent-specific review compares the current authorized checkout with that launch baseline, so unchanged pre-existing dirt disappears while later committed and uncommitted work remains visible. Individual payloads over 2 MB and aggregate payloads over 20 MB retain hashes for change detection but render as unavailable/binary diffs. Checkpoint payloads follow session-history retention.
+
 Agent PTYs receive a shimmed `PATH`. The Git/`gh` shims audit commands and gate remote-affecting operations. Task audit paths retain their historical task IDs; Primary audit and shim state is isolated per workspace. Explicit user approval reruns a blocked operation once through the same context's audited path after revalidating that its CWD is an allowed Primary root or task root/worktree. An audit bridge also records application-initiated Git mutations.
 
 ## Cleanup architecture
@@ -150,7 +152,7 @@ The full `CleanupDialog` exposes per-worktree choices. The task ellipsis is a sh
 - Pure transformations and parsing use fast Vitest unit tests.
 - Tab close selection, drop-region calculation, grid insertion order, and shortcut recognition have focused pure tests.
 - Context-layout tests cover task-to-task, task-to-primary, cross-workspace isolation, exact restoration, and late async tab routing.
-- Primary-mode tests cover managed workspace/repository launches, context-aware resume/history, isolated audit approvals, Mission Control routing, and multi-repository review against real Git fixtures.
+- Primary-mode tests cover managed workspace/repository launches, context-aware resume/history, isolated audit approvals, Mission Control routing, multi-repository review, and launch-checkpoint subtraction against real Git fixtures.
 - File-explorer tests cover filename-to-icon classification, toolbar/paste target selection, clipboard shortcut routing, exclusive entry creation, recursive file/folder copy, collision suffixes, cross-workspace paste, descendant-loop rejection, rename collisions/content preservation, recursive delete, protected roots, traversal/symlink escape rejection, external recorded-worktree writes, clipboard lifecycle, and open-editor path reconciliation.
 - Agent-session tests cover task/workspace scoping, live/history precedence, attention ordering, stale/post-exit lifecycle rejection, the real generated hook shim, provider hook configuration, provider-title priority, message-count activity, Claude JSONL parsing, Codex SQLite/rollout parsing, exact-ID and guarded time/CWD matching, structured IPC reads, and alternate-screen replay fallback. Codex fixtures use a real temporary SQLite database rather than a mocked query layer.
 - Git and worktree behavior uses temporary repositories in `tests/fixtures/makeFixture.ts`.

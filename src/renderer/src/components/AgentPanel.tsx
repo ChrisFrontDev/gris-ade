@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ChevronDown,
+  FileDiff,
   Loader2,
   MessageSquare,
   MoreHorizontal,
@@ -28,7 +29,13 @@ import {
   relativeSessionTime,
   scopedAgentSessions
 } from '@/lib/agentSessionList'
-import { activateTab, openTerminalTab, openTranscriptTab, useUi } from '../uiStore'
+import {
+  activateTab,
+  openAgentReviewTab,
+  openTerminalTab,
+  openTranscriptTab,
+  useUi
+} from '../uiStore'
 import { AgentLogo } from './AgentLogo'
 import { AgentSessionMenu } from './AgentSessionMenu'
 import { PanelSwitch } from './PanelSwitch'
@@ -94,6 +101,8 @@ function LatestTurns({
   canResume,
   resuming,
   onResume,
+  canReview,
+  onReview,
   onViewLog,
   resumeLabel
 }: {
@@ -103,6 +112,8 @@ function LatestTurns({
   canResume: boolean
   resuming: boolean
   onResume: () => void
+  canReview: boolean
+  onReview: () => void
   onViewLog: () => void
   resumeLabel: string
 }): React.JSX.Element {
@@ -187,6 +198,18 @@ function LatestTurns({
           onClick={onViewLog}
         >
           <SquareTerminal size={13} /> View Log
+        </button>
+        <button
+          className="inline-flex items-center gap-1.5 rounded-[7px] px-2 py-1.5 text-[11px] font-medium text-muted-foreground outline-none hover:bg-white/[0.05] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35"
+          disabled={!canReview}
+          title={
+            canReview
+              ? 'Review changes made after this agent launched'
+              : 'No launch checkpoint is available for this session'
+          }
+          onClick={onReview}
+        >
+          <FileDiff size={13} /> Review changes
         </button>
       </div>
     </div>
@@ -293,6 +316,22 @@ export function AgentPanel({
       taskId,
       initialMode
     )
+  }
+
+  async function reviewAgentChanges(
+    session: AgentSessionRecord,
+    title: string
+  ): Promise<void> {
+    setActionError(null)
+    const scope = resumableScope(session)
+    if (!scope || !session.launchCheckpoint) return
+    const taskId = scope.kind === 'task' ? scope.taskId : undefined
+    try {
+      await window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
+      openAgentReviewTab(workspace.id, taskId, session.id, `review · ${title}`)
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : String(cause))
+    }
   }
 
   async function resumeInContext(
@@ -516,6 +555,21 @@ export function AgentPanel({
                     ? workspace.repos.find((repo) => repo.id === session.repoId)
                     : undefined
                 const revealPath = worktree?.path ?? primaryRepo?.path
+                const checkpointTargetsAvailable = session.launchCheckpoint?.repos.every(
+                  (checkpointRepo) =>
+                    workspace.repos.some((repo) => repo.id === checkpointRepo.repoId) &&
+                    (!checkpointRepo.worktreeId ||
+                      taskRecord?.worktrees.some(
+                        (candidate) =>
+                          candidate.id === checkpointRepo.worktreeId &&
+                          candidate.setupState === 'ready'
+                      ))
+                )
+                const canReview =
+                  !!session.launchCheckpoint &&
+                  !!resumableScope(session) &&
+                  session.launchCheckpoint.repos.length > 0 &&
+                  checkpointTargetsAvailable === true
 
                 return (
                   <li key={session.id} className="bg-black/[0.025]">
@@ -582,6 +636,8 @@ export function AgentPanel({
                         onResume={() =>
                           void resumeInContext(session, providerSessionId, repoName)
                         }
+                        canReview={canReview}
+                        onReview={() => void reviewAgentChanges(session, title)}
                         resumeLabel={resumeLabel}
                         onViewLog={() =>
                           void openTranscript(session, structuredTitle, 'terminal')
@@ -634,6 +690,7 @@ export function AgentPanel({
                         hasTerminal={hasTerminal}
                         hasConversation={hasConversation}
                         hasTerminalReplay={hasTranscript}
+                        canReview={canReview}
                         canReveal={!!revealPath}
                         revealLabel={sessionScope.kind === 'primary' ? 'checkout' : 'worktree'}
                         onOpenTerminal={() => void openTerminal(session)}
@@ -643,6 +700,7 @@ export function AgentPanel({
                         onOpenTerminalReplay={() =>
                           void openTranscript(session, structuredTitle, 'terminal')
                         }
+                        onReview={() => void reviewAgentChanges(session, title)}
                         onReveal={() => {
                           if (revealPath) {
                             void window.gris.invoke('fs:reveal', { path: revealPath })

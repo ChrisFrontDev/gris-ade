@@ -10,6 +10,7 @@ import {
   writeFileFromEditor
 } from './workspace/files'
 import type { ActionName, ActionReq, ActionRes } from '@shared/ipc'
+import { agentSessionScope } from '@shared/agentScope'
 import { getState, update } from './store'
 import { createPty, disposePty, resizePty, writePty } from './terminal/pty'
 import {
@@ -21,7 +22,11 @@ import {
   unregisterRepo
 } from './workspace/registry'
 import { approveAndRun, listBlockedOps } from './agents/approvals'
-import { listSessionHistory, readTranscript } from './agents/history'
+import {
+  agentCheckpointFileVersions,
+  listAgentCheckpointDiffs
+} from './agents/checkpoint'
+import { findAgentSession, listSessionHistory, readTranscript } from './agents/history'
 import { refreshPendingOps } from './agents/pendingOps'
 import { spawnAgent } from './agents/spawn'
 import { resolveTargets, runScoped } from './commands/runner'
@@ -245,6 +250,24 @@ export function registerIpcHandlers(): void {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
     return { repos: await listContextDiffs(workspace, scope, baseOverrides) }
+  })
+  handle('diff:agent', async ({ sessionId }) => {
+    const session = await findAgentSession(sessionId)
+    if (!session) throw new Error(`Unknown agent session: ${sessionId}`)
+    const workspace = getState().workspaces.find((candidate) => candidate.id === session.workspaceId)
+    if (!workspace) throw new Error(`Unknown workspace: ${session.workspaceId}`)
+    return {
+      workspaceId: workspace.id,
+      scope: agentSessionScope(session),
+      repos: await listAgentCheckpointDiffs(session, workspace)
+    }
+  })
+  handle('diff:agentFile', async ({ sessionId, target, path }) => {
+    const session = await findAgentSession(sessionId)
+    if (!session) throw new Error(`Unknown agent session: ${sessionId}`)
+    const workspace = getState().workspaces.find((candidate) => candidate.id === session.workspaceId)
+    if (!workspace) throw new Error(`Unknown workspace: ${session.workspaceId}`)
+    return agentCheckpointFileVersions(session, workspace, target, path)
   })
   handle('diff:file', async ({ target, path, baseRef }) => {
     const { dir } = resolveCheckout(target)

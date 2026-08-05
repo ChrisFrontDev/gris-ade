@@ -10,12 +10,15 @@ describe('first-class Primary renderer surfaces', () => {
     const sidebar = rendererSource('components/Sidebar.tsx')
     const launcher = rendererSource('components/CommandMenu.tsx')
     const panel = rendererSource('components/AgentPanel.tsx')
+    const sessionMenu = rendererSource('components/AgentSessionMenu.tsx')
 
     expect(sidebar).toContain("onSpawnAgent({ kind: 'primary' }")
     expect(launcher).toContain("{ kind: 'primary' } as const")
     expect(launcher).toContain('Primary · workspace root')
     expect(panel).toContain(": { kind: 'primary' }")
     expect(panel).toContain('Launch Claude or Codex here')
+    expect(panel).toContain('openAgentReviewTab(')
+    expect(sessionMenu).toContain('Review this agent’s changes')
     expect(panel).not.toContain('Launch Claude or Codex from a task worktree.')
   })
 

@@ -32,7 +32,15 @@ export type Tab =
   | { id: 'overview'; kind: 'overview'; label: string }
   | { id: 'mission'; kind: 'mission'; label: string }
   | { id: 'kanban'; kind: 'kanban'; label: string }
-  | { id: string; kind: 'review'; label: string; taskId?: string; workspaceId: string }
+  | {
+      id: string
+      kind: 'review'
+      label: string
+      taskId?: string
+      workspaceId: string
+      /** Set only for the immutable launch-checkpoint review lens. */
+      sessionId?: string
+    }
   | {
       id: string
       kind: 'diff'
@@ -614,6 +622,20 @@ export function openReviewTab(
   const id = `review:${workspaceId}:${taskId ?? 'primary'}`
   if (!state.tabs.some((t) => t.id === id)) {
     openTab({ id, kind: 'review', label, taskId, workspaceId })
+  } else {
+    activateTab(id)
+  }
+}
+
+export function openAgentReviewTab(
+  workspaceId: string,
+  taskId: string | undefined,
+  sessionId: string,
+  label: string
+): void {
+  const id = `review-agent:${sessionId}`
+  if (!state.tabs.some((tab) => tab.id === id)) {
+    openTab({ id, kind: 'review', label, taskId, workspaceId, sessionId })
   } else {
     activateTab(id)
   }
