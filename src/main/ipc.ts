@@ -58,6 +58,11 @@ import {
   planPrimarySessionMove
 } from './tasks/promotePrimary'
 import { setActiveContext, setStartupContext, togglePrimaryLastContext } from './tasks/context'
+import {
+  confirmTaskDelivery,
+  planTaskFinish,
+  verifyTaskDelivery
+} from './tasks/delivery'
 
 /** Typed wrapper so every handler is checked against the Actions contract. */
 function handle<K extends ActionName>(
@@ -126,6 +131,13 @@ export function registerIpcHandlers(): void {
   handle('task:cleanupPlan', ({ workspaceId, taskId }) => cleanupPlan(workspaceId, taskId))
   handle('task:cleanup', ({ workspaceId, taskId, decisions, deleteBranches }) =>
     cleanupTask(workspaceId, taskId, decisions, deleteBranches)
+  )
+  handle('task:finishPlan', ({ workspaceId, taskId }) => planTaskFinish(workspaceId, taskId))
+  handle('task:verifyDelivery', ({ workspaceId, taskId }) =>
+    verifyTaskDelivery(workspaceId, taskId)
+  )
+  handle('task:confirmDelivery', ({ workspaceId, taskId }) =>
+    confirmTaskDelivery(workspaceId, taskId)
   )
   handle('task:setBoardColumn', ({ workspaceId, taskId, column }) =>
     setTaskBoardColumn(workspaceId, taskId, column)

@@ -50,6 +50,7 @@ import { UnsavedTabCloseDialog } from './components/UnsavedTabCloseDialog'
 import { KanbanView } from './screens/KanbanView'
 import { MissionControlView } from './screens/MissionControlView'
 import { ReviewView } from './screens/ReviewView'
+import { FinishTaskView } from './screens/FinishTaskView'
 import { WorkspaceView } from './screens/WorkspaceView'
 
 const TAB_MIME = 'application/x-gris-tab'
@@ -548,6 +549,13 @@ function ContextSurface({
                   : { kind: 'primary' }
               }
               agentSessionId={activeTab.sessionId}
+              onClose={() => closeTab(activeTab.id)}
+            />
+          )}
+          {activeContext && activeTab?.kind === 'finish' && (
+            <FinishTaskView
+              workspace={workspace}
+              taskId={activeTab.taskId}
               onClose={() => closeTab(activeTab.id)}
             />
           )}

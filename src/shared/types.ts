@@ -81,6 +81,37 @@ export interface WorktreeRecord {
   setupError?: string
 }
 
+export type TaskDeliveryCheckKind = 'test' | 'build'
+export type TaskDeliveryCheckStatus = 'passed' | 'failed' | 'skipped'
+
+/** Durable, summary-only result for one configured delivery check. Command
+ * output stays in the transient command runner so state never persists logs. */
+export interface TaskDeliveryCheck {
+  repoId: string
+  kind: TaskDeliveryCheckKind
+  status: TaskDeliveryCheckStatus
+  command?: string
+  exitCode: number | null
+  durationMs: number
+}
+
+/** Verification is bound to exact task heads. Any later commit makes it stale. */
+export interface TaskDeliveryVerification {
+  id: string
+  startedAt: string
+  completedAt: string
+  heads: Record<string, string>
+  checks: TaskDeliveryCheck[]
+}
+
+/** Delivery confirmation records only refs Gris proved were contained by
+ * each configured base. It does not claim a multi-repository atomic merge. */
+export interface TaskDeliveryState {
+  verification?: TaskDeliveryVerification
+  confirmedAt?: string
+  confirmedHeads?: Record<string, string>
+}
+
 export type RepoScope = 'in-scope' | 'out-of-scope'
 
 /** A task-level linked worktree set spanning one or more repos. */
@@ -110,6 +141,8 @@ export interface TaskRecord {
   status: 'active' | 'archived' | 'cleaned'
   /** manual kanban pin; absent = fully derived (see shared/board.ts) */
   board?: BoardPlacement
+  /** Safe finish workflow state. Optional for legacy task records. */
+  delivery?: TaskDeliveryState
 }
 
 export interface WorkspaceRoot {
@@ -377,6 +410,52 @@ export interface RepoTaskSpec {
   branch: string
   baseRef: string
   action: RepoTaskAction
+}
+
+export type TaskFinishVerificationStatus = 'not-run' | 'stale' | 'passed' | 'failed'
+
+export interface TaskFinishRepoPlan {
+  repoId: string
+  repoName: string
+  worktreeId: string
+  branch: string
+  baseRef: string
+  setupState: WorktreeRecord['setupState']
+  headSha?: string
+  baseSha?: string
+  dirty: boolean
+  conflicted: string[]
+  detached: boolean
+  committedAhead: number
+  baseAhead: number
+  noChanges: boolean
+  mergeConflict: boolean
+  deliveredToBase: boolean
+  remote: string | null
+  hasUpstream: boolean
+  unpushedCommits: number
+  compareUrl?: string
+  verification: TaskFinishVerificationStatus
+  checks: TaskDeliveryCheck[]
+  blockers: string[]
+  warnings: string[]
+}
+
+/** Live, read-only projection used by the Finish Task Center. */
+export interface TaskFinishPlan {
+  workspaceId: string
+  taskId: string
+  taskTitle: string
+  taskSlug: string
+  refreshedAt: string
+  status: 'blocked' | 'needs-verification' | 'ready-to-deliver' | 'ready-to-confirm' | 'delivered'
+  canVerify: boolean
+  canConfirmDelivery: boolean
+  cleanupEligible: boolean
+  verifiedAt?: string
+  confirmedAt?: string
+  runningAgentCount: number
+  repos: TaskFinishRepoPlan[]
 }
 
 export type CleanupDecision = 'delete' | 'detach' | 'skip'

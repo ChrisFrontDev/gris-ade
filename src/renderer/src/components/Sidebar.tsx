@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import {
   activateTab,
+  openFinishTaskTab,
   openGitPanel,
   openKanban,
   openMissionControl,
@@ -733,6 +734,10 @@ function TaskNode({
           onReview={() => {
             onSelect()
             openReviewTab(workspace.id, task.id, `review · ${task.slug}`)
+          }}
+          onFinish={() => {
+            onSelect()
+            openFinishTaskTab(workspace.id, task.id, `finish · ${task.slug}`)
           }}
           onClose={() => setTaskMenu(null)}
         />

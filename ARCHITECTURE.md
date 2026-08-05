@@ -15,7 +15,7 @@ The architecture prioritizes repository-boundary correctness, explicit destructi
 The main process owns all privileged effects:
 
 - `workspace/`: workspace config, discovery, registration, ownership, and file access.
-- `tasks/`: task planning/creation/retry, effective-root computation, task metadata, and cleanup.
+- `tasks/`: task planning/creation/retry, effective-root computation, delivery readiness, task metadata, and cleanup.
 - `git/`: command execution, locks, status, diff, worktrees, branches, staging, commit history, and sync.
 - `agents/`: agent spawning, read-only launch checkpoints, relocatable session history, approvals, and blocked-operation observation.
 - `terminal/`: PTY lifecycle and audited Git/`gh` shims.
@@ -55,6 +55,7 @@ Key UI areas are:
 - `components/AgentSessionMenu.tsx`: anchored overflow actions for one session row.
 - `components/TranscriptTab.tsx`: provider-native read-only conversation with a separately labeled, explicit raw terminal replay.
 - `screens/ReviewView.tsx`: context and launch-checkpoint diffs grouped by repository.
+- `screens/FinishTaskView.tsx`: multi-repository verification, delivery handoff, containment confirmation, and cleanup entry.
 - `screens/WorkspaceView.tsx`: workspace startup-context preference, repository table, active tasks, and scoped commands.
 - `screens/MissionControlView.tsx`: cross-workspace attention and agent status.
 
@@ -70,7 +71,7 @@ Key UI areas are:
 
 ## State model
 
-`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data. Each workspace may persist a startup-context policy (`last` or `primary`) and the last selected active task. The global active task still represents the currently displayed checkout; `lastTaskId` is retained when Primary is selected only to support the explicit context toggle. New managed-agent records carry a discriminated `AgentScope` (`primary` or `task`); the optional legacy `taskId` field is read only for durable history compatibility. New launches also carry checkpoint metadata: the exact launch commit plus hashes for paths already dirty at launch.
+`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data. Each workspace may persist a startup-context policy (`last` or `primary`) and the last selected active task. Tasks may persist summary-only delivery verification and confirmation records; command output remains transient. The global active task still represents the currently displayed checkout; `lastTaskId` is retained when Primary is selected only to support the explicit context toggle. New managed-agent records carry a discriminated `AgentScope` (`primary` or `task`); the optional legacy `taskId` field is read only for durable history compatibility. New launches also carry checkpoint metadata: the exact launch commit plus hashes for paths already dirty at launch.
 
 Durable configuration and records are persisted as JSON under Electron's user-data directory. Writes use a temporary file followed by atomic rename. Git status, agent sessions, approvals, usage, violations, and recent command/test data are transient and re-derived after restart.
 
@@ -136,6 +137,8 @@ Before a managed PTY starts, `agents/checkpoint.ts` captures each relevant check
 
 `tasks/promotePrimary.ts` owns the Primary-to-worktree transaction. A live preflight requires an exited, checkpointed Primary session with a provider identity; every checkpoint checkout must be clean, attached to a local non-detached branch, and able to return to its configured local base. Repositories with no post-launch work already on base remain out of scope; post-launch commits made directly on base are blocked until the user creates a working branch. Execution revalidates status under repository locks, switches Primary checkouts to base, and checks out the existing working branches into the normal derived task paths. Nested root-repository topology is preserved. If setup fails before task/session state is committed, created worktrees are removed deepest-first and switched Primary branches are restored. The completed task remaps checkpoint targets and appends a relocation event to durable history, preserving the provider session ID for resume in the new worktree.
 
+`tasks/delivery.ts` owns the non-mutating Finish Task readiness projection. It resolves only recorded task worktrees, reads live status and configured base refs, counts committed divergence, forecasts conflicts with `git merge-tree`, and checks whether each base contains the exact task head. Running managed task agents block verification, confirmation, and Finish-center cleanup. Verification runs each repository's configured test then build command, retains their combined output in transient command state, and persists only outcomes bound to the pre-run head SHA. A commit created during or after verification makes the record stale. Gris never merges, commits, stashes, resets, pushes, or deletes during delivery planning or verification. Source Control and a GitHub compare URL are explicit handoffs; confirmation succeeds only after every repository's configured base contains its verified head. Cleanup remains a separate per-worktree confirmation.
+
 Agent PTYs receive a shimmed `PATH`. The Git/`gh` shims audit commands and gate remote-affecting operations. Task audit paths retain their historical task IDs; Primary audit and shim state is isolated per workspace. Explicit user approval reruns a blocked operation once through the same context's audited path after revalidating that its CWD is an allowed Primary root or task root/worktree. An audit bridge also records application-initiated Git mutations.
 
 ## Cleanup architecture
@@ -155,6 +158,7 @@ The full `CleanupDialog` exposes per-worktree choices. The task ellipsis is a sh
 - Tab close selection, drop-region calculation, grid insertion order, and shortcut recognition have focused pure tests.
 - Context-layout tests cover task-to-task, task-to-primary, cross-workspace isolation, exact restoration, and late async tab routing.
 - Primary-mode tests cover managed workspace/repository launches, context-aware resume/history, isolated audit approvals, Mission Control routing, multi-repository review, launch-checkpoint subtraction, clean branch promotion, dirty/base-branch blockers, and coordinated nested-worktree promotion against real Git fixtures.
+- Finish Task tests cover dirty and failed-check blockers, stale head-bound verification, merge conflict forecasting, GitHub handoff generation, exact base containment, and coordinated multi-repository confirmation against real Git fixtures.
 - File-explorer tests cover filename-to-icon classification, toolbar/paste target selection, clipboard shortcut routing, exclusive entry creation, recursive file/folder copy, collision suffixes, cross-workspace paste, descendant-loop rejection, rename collisions/content preservation, recursive delete, protected roots, traversal/symlink escape rejection, external recorded-worktree writes, clipboard lifecycle, and open-editor path reconciliation.
 - Agent-session tests cover task/workspace scoping, live/history precedence, attention ordering, stale/post-exit lifecycle rejection, the real generated hook shim, provider hook configuration, provider-title priority, message-count activity, Claude JSONL parsing, Codex SQLite/rollout parsing, exact-ID and guarded time/CWD matching, structured IPC reads, and alternate-screen replay fallback. Codex fixtures use a real temporary SQLite database rather than a mocked query layer.
 - Git and worktree behavior uses temporary repositories in `tests/fixtures/makeFixture.ts`.

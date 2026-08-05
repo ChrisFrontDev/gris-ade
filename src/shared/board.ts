@@ -13,9 +13,10 @@ import { agentSessionScope } from './agentScope'
  *
  *   1. not active (cleaned/archived)        → done
  *   2. an agent is running for the task     → in-progress
- *   3. work exists: a dirty/ahead worktree,
+ *   3. delivery confirmation still matches  → done
+ *   4. work exists: a dirty/ahead worktree,
  *      or an agent has exited              → in-review
- *   4. otherwise                            → backlog
+ *   5. otherwise                            → backlog
  *
  * Running beats dirty deliberately: an agent actively working shouldn't
  * sit in review. The exited-agent signal is transient (agentSessions is
@@ -35,6 +36,16 @@ export function deriveColumn(
     return scope.kind === 'task' && scope.taskId === task.id
   })
   if (sessions.some((s) => s.status === 'running')) return 'in-progress'
+  const confirmedHeads = task.delivery?.confirmedHeads
+  const confirmationCurrent =
+    !!task.delivery?.confirmedAt &&
+    !!confirmedHeads &&
+    task.worktrees.length > 0 &&
+    task.worktrees.every((worktree) => {
+      const status = args.worktreeGitStatus[worktree.id]
+      return !!status?.headSha && confirmedHeads[worktree.repoId] === status.headSha
+    })
+  if (confirmationCurrent) return 'done'
   const hasWork = task.worktrees.some((wt) => {
     const status = args.worktreeGitStatus[wt.id]
     return !!status && (status.dirty || status.ahead > 0)

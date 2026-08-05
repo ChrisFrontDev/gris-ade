@@ -81,7 +81,25 @@ describe('persistence strips transient state', () => {
           effectiveRootPath: '/ws',
           createdAt: '2026-01-01T00:00:00.000Z',
           status: 'active',
-          board: { column: 'in-review', derivedAtSet: 'backlog', setAt: '2026-01-02T00:00:00.000Z' }
+          board: { column: 'in-review', derivedAtSet: 'backlog', setAt: '2026-01-02T00:00:00.000Z' },
+          delivery: {
+            verification: {
+              id: 'verify-1',
+              startedAt: '2026-01-02T00:00:00.000Z',
+              completedAt: '2026-01-02T00:01:00.000Z',
+              heads: { r1: 'abc' },
+              checks: [
+                {
+                  repoId: 'r1',
+                  kind: 'test',
+                  status: 'passed',
+                  command: 'npm test',
+                  exitCode: 0,
+                  durationMs: 1000
+                }
+              ]
+            }
+          }
         }
       ],
       detectedUnregistered: [],
@@ -95,6 +113,7 @@ describe('persistence strips transient state', () => {
       derivedAtSet: 'backlog',
       setAt: '2026-01-02T00:00:00.000Z'
     })
+    expect(loaded.workspaces[0].tasks[0].delivery?.verification?.heads).toEqual({ r1: 'abc' })
   })
 
   it('state files written before openTargets existed load with an empty list', async () => {

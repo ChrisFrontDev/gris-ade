@@ -226,6 +226,14 @@ Review actions open a context-scoped Review tab. `diff:context` compares every a
 
 The task-row `Review` action lives in the ellipsis menu and selects the task context before opening the shared Review tab. Primary exposes Review from its row and Mission Control. Mission Control includes direct-checkout dirty, conflict, and unpushed-commit alerts alongside approvals and agent activity; activating a direct alert selects Primary, while task alerts restore their task context.
 
+## Finish Task delivery flow
+
+Opening `Finish task…` creates a task-scoped center tab and calls `task:finishPlan`. Main resolves only the task's recorded worktrees and returns a fresh repository-by-repository projection: setup and dirty state, conflicts, task/base commits, unpublished work, configured checks, GitHub compare handoff, merge forecast, and whether the base contains the task head. Planning changes no refs or working-copy files.
+
+`Run test + build` invokes `task:verifyDelivery`. Running managed task agents and dirty, detached, conflicted, failed-setup, unavailable-base, or forecast-conflict repositories block the run. Main executes each configured command in its task worktree through the scoped audited runner, records pass/fail/skip summaries, and binds them to exact head SHAs. Full output remains in transient command state. Any later task commit makes verification stale.
+
+The center never merges or pushes. Source Control handles explicit Git operations, and GitHub repositories may open a compare page for PR creation. After delivery, refresh/fetch updates the configured local base. `task:confirmDelivery` re-plans and succeeds only when every repository's base contains its verified task head. It persists the confirmed heads and moves a quiet task to Done on the derived board while those heads still match the live task checkouts. Cleanup appears as a separate action and retains the existing per-worktree decisions, dirty protection, and optional branch deletion.
+
 ## Task ellipsis and direct cleanup
 
 Opening the task ellipsis renders `TaskActionsMenu` inside the shared `OpenInMenu` shell.
@@ -258,6 +266,6 @@ Both use inline two-click confirmation, but their explanatory copy must keep thi
 
 ## Persistence boundaries
 
-Persisted: workspace/repository registration, tasks/worktrees, configuration, active IDs, duplicate resolutions, Open-in targets, and other durable product records.
+Persisted: workspace/repository registration, tasks/worktrees, summary-only task delivery checks and confirmed heads, configuration, active IDs, duplicate resolutions, Open-in targets, and other durable product records.
 
 Re-derived/transient: primary/worktree Git status, live agent sessions, pending remote operations, usage, violations, and recent command/test results. These fields are cleared during both load and persisted snapshot creation so stale operational state cannot survive a restart.

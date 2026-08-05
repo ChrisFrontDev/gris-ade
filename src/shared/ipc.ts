@@ -21,6 +21,7 @@ import type {
   RepoRole,
   RepoTaskPlan,
   RepoTaskSpec,
+  TaskFinishPlan,
   SyncResult
 } from './types'
 
@@ -82,6 +83,18 @@ export interface Actions {
       deleteBranches: boolean
     }
     res: void
+  }
+  /** Live delivery readiness across every task repository. */
+  'task:finishPlan': { req: { workspaceId: string; taskId: string }; res: TaskFinishPlan }
+  /** Run configured test/build commands and bind their results to current heads. */
+  'task:verifyDelivery': {
+    req: { workspaceId: string; taskId: string }
+    res: TaskFinishPlan
+  }
+  /** Persist delivery only after every base contains its verified task head. */
+  'task:confirmDelivery': {
+    req: { workspaceId: string; taskId: string }
+    res: TaskFinishPlan
   }
   'task:excludeWorktreesDir': {
     req: { workspaceId: string; mode: 'gitignore' | 'exclude' }

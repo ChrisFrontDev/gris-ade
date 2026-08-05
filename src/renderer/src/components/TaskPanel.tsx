@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react'
 import type { PendingRemoteOp, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { useAppState } from '../store'
-import { openGitPanel, openReviewTab, openTerminalTab } from '../uiStore'
+import { openFinishTaskTab, openGitPanel, openReviewTab, openTerminalTab } from '../uiStore'
 import { AgentLogo } from './AgentLogo'
 import { BranchPicker } from './BranchPicker'
 import { Chip } from './Chip'
@@ -121,6 +121,18 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
               </p>
             </div>
             <div className="flex gap-2">
+              <button
+                className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
+                onClick={() => {
+                  void window.gris.invoke('task:setActive', {
+                    workspaceId: workspace.id,
+                    taskId: task.id
+                  })
+                  openFinishTaskTab(workspace.id, task.id, `finish · ${task.slug}`)
+                }}
+              >
+                Finish…
+              </button>
               <button
                 className="rounded-md border border-border px-3 py-1 text-xs hover:bg-accent"
                 onClick={() => {

@@ -43,6 +43,13 @@ export type Tab =
     }
   | {
       id: string
+      kind: 'finish'
+      label: string
+      taskId: string
+      workspaceId: string
+    }
+  | {
+      id: string
       kind: 'diff'
       label: string
       workspaceId: string
@@ -622,6 +629,15 @@ export function openReviewTab(
   const id = `review:${workspaceId}:${taskId ?? 'primary'}`
   if (!state.tabs.some((t) => t.id === id)) {
     openTab({ id, kind: 'review', label, taskId, workspaceId })
+  } else {
+    activateTab(id)
+  }
+}
+
+export function openFinishTaskTab(workspaceId: string, taskId: string, label: string): void {
+  const id = `finish:${workspaceId}:${taskId}`
+  if (!state.tabs.some((tab) => tab.id === id)) {
+    openTab({ id, kind: 'finish', label, taskId, workspaceId })
   } else {
     activateTab(id)
   }

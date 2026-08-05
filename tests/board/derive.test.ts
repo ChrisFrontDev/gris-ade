@@ -81,6 +81,40 @@ describe('deriveColumn', () => {
     ).toBe('in-progress')
   })
 
+  it('confirmed delivery moves a quiet active task to done', () => {
+    expect(
+      deriveColumn(
+        makeTask({
+          delivery: {
+            confirmedAt: '2026-01-02T00:00:00.000Z',
+            confirmedHeads: { r1: 'abc' }
+          }
+        }),
+        { worktreeGitStatus: { wt1: gitStatus() }, agentSessions: [] }
+      )
+    ).toBe('done')
+    expect(
+      deriveColumn(
+        makeTask({ delivery: { confirmedAt: '2026-01-02T00:00:00.000Z' } }),
+        { worktreeGitStatus: {}, agentSessions: [session('running')] }
+      )
+    ).toBe('in-progress')
+  })
+
+  it('invalidates the done column when a confirmed task head changes', () => {
+    expect(
+      deriveColumn(
+        makeTask({
+          delivery: {
+            confirmedAt: '2026-01-02T00:00:00.000Z',
+            confirmedHeads: { r1: 'abc' }
+          }
+        }),
+        { worktreeGitStatus: { wt1: gitStatus({ headSha: 'def', ahead: 1 }) }, agentSessions: [] }
+      )
+    ).toBe('in-review')
+  })
+
   it('dirty or ahead worktrees put the task in review', () => {
     expect(
       deriveColumn(makeTask(), {

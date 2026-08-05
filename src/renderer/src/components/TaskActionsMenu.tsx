@@ -13,12 +13,14 @@ export function TaskActionsMenu({
   task,
   anchor,
   onReview,
+  onFinish,
   onClose
 }: {
   workspace: WorkspaceRoot
   task: TaskRecord
   anchor: DOMRect
   onReview: () => void
+  onFinish: () => void
   onClose: () => void
 }): React.JSX.Element {
   const [entries, setEntries] = useState<CleanupPlanEntry[] | null>(null)
@@ -74,15 +76,26 @@ export function TaskActionsMenu({
       anchor={anchor}
       onClose={onClose}
       leadingActions={
-        <button
-          className={row}
-          onClick={() => {
-            onReview()
-            onClose()
-          }}
-        >
-          Review changes
-        </button>
+        <>
+          <button
+            className={row}
+            onClick={() => {
+              onFinish()
+              onClose()
+            }}
+          >
+            Finish task…
+          </button>
+          <button
+            className={row}
+            onClick={() => {
+              onReview()
+              onClose()
+            }}
+          >
+            Review changes
+          </button>
+        </>
       }
       trailingActions={
         <>
