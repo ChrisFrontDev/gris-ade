@@ -398,6 +398,7 @@ export async function movePrimarySessionToTask(
       draftWorkspace.tasks.push(task)
       draft.activeWorkspaceId = workspace.id
       draft.activeTaskId = task.id
+      draftWorkspace.lastTaskId = task.id
       const live = draft.agentSessions.find((candidate) => candidate.id === session.id)
       if (live) Object.assign(live, relocation)
     })

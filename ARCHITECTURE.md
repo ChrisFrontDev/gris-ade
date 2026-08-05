@@ -55,12 +55,12 @@ Key UI areas are:
 - `components/AgentSessionMenu.tsx`: anchored overflow actions for one session row.
 - `components/TranscriptTab.tsx`: provider-native read-only conversation with a separately labeled, explicit raw terminal replay.
 - `screens/ReviewView.tsx`: context and launch-checkpoint diffs grouped by repository.
-- `screens/WorkspaceView.tsx`: repository table, active tasks, and scoped commands.
+- `screens/WorkspaceView.tsx`: workspace startup-context preference, repository table, active tasks, and scoped commands.
 - `screens/MissionControlView.tsx`: cross-workspace attention and agent status.
 
 ### Shared contracts and policy
 
-`src/shared/types.ts` defines serializable application records. `src/shared/ipc.ts` defines typed IPC. Pure policy that must be testable independently can also live in `src/shared`, such as `taskCleanup.ts`.
+`src/shared/types.ts` defines serializable application records. `src/shared/ipc.ts` defines typed IPC. Pure policy that must be testable independently can also live in `src/shared`, such as `taskCleanup.ts` and `context.ts`.
 
 `directTaskCleanup(entries)` is the policy adapter for the task-row shortcut. It does not touch Git or state. It produces explicit cleanup decisions and counts:
 
@@ -70,7 +70,7 @@ Key UI areas are:
 
 ## State model
 
-`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data. New managed-agent records carry a discriminated `AgentScope` (`primary` or `task`); the optional legacy `taskId` field is read only for durable history compatibility. New launches also carry checkpoint metadata: the exact launch commit plus hashes for paths already dirty at launch.
+`AppState` contains workspaces, active workspace/task context, registered repositories, task/worktree records, configured Open-in targets, live Git status, command/test outcomes, agent sessions, pending approvals, violations, and usage data. Each workspace may persist a startup-context policy (`last` or `primary`) and the last selected active task. The global active task still represents the currently displayed checkout; `lastTaskId` is retained when Primary is selected only to support the explicit context toggle. New managed-agent records carry a discriminated `AgentScope` (`primary` or `task`); the optional legacy `taskId` field is read only for durable history compatibility. New launches also carry checkpoint metadata: the exact launch commit plus hashes for paths already dirty at launch.
 
 Durable configuration and records are persisted as JSON under Electron's user-data directory. Writes use a temporary file followed by atomic rename. Git status, agent sessions, approvals, usage, violations, and recent command/test data are transient and re-derived after restart.
 
@@ -86,7 +86,7 @@ The right-click menu resolves actions only against the tabs visible in its strip
 
 The pane grid's pure structural mutation lives in `gridModel.ts`. Dropping on left/right inserts a row sibling, top/bottom inserts a column sibling, and center moves the tab to an existing group. The existing split toolbar calls the same grid model. A source pane is pruned only if moving the tab leaves it empty within that context. Tab opens carry workspace/task identity, so an asynchronous agent launch that completes after a context switch updates the destination layout rather than the currently rendered one.
 
-Electron's default macOS menu consumes `Cmd+W` before React receives a key event. `windows.ts` intercepts the exact, unmodified shortcut through `before-input-event`, prevents the window-close accelerator, and sends `push:ui:close-active-tab`. The renderer then closes the active tab in the focused group or asks for confirmation when it is a dirty editor. Modified shortcuts and key repeats are not intercepted.
+Electron's default macOS menu consumes `Cmd+W` before React receives a key event. `windows.ts` intercepts the exact, unmodified shortcut through `before-input-event`, prevents the window-close accelerator, and sends `push:ui:close-active-tab`. The renderer then closes the active tab in the focused group or asks for confirmation when it is a dirty editor. Modified shortcuts and key repeats are not intercepted. The renderer handles exact `Cmd/Ctrl+Shift+P` through the shared shortcut policy and requests `task:togglePrimaryLast`; main validates that the remembered task is still active before changing context.
 
 ## File explorer architecture
 

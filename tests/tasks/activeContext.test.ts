@@ -27,6 +27,7 @@ describe('active task context', () => {
       { repoId: apiRepoId, branch: 'task/ctx', baseRef: 'main', action: 'create' }
     ])
     expect(getState().activeTaskId).toBe(taskId)
+    expect(getState().workspaces[0].lastTaskId).toBe(taskId)
   })
 
   it('cleaning the active task clears the context', async () => {
@@ -40,5 +41,6 @@ describe('active task context', () => {
       .tasks.find((t) => t.id === taskId)!
     expect(task.status).toBe('cleaned')
     expect(getState().activeTaskId).toBeUndefined()
+    expect(getState().workspaces[0].lastTaskId).toBeUndefined()
   })
 })

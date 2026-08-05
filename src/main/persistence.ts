@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import type { AppState } from '@shared/types'
 import { INITIAL_APP_STATE } from '@shared/types'
+import { startupTaskId } from '@shared/context'
 
 /**
  * Debounced atomic JSON persistence.
@@ -24,7 +25,7 @@ export async function loadPersistedState(): Promise<AppState> {
   try {
     const raw = await readFile(stateFile(), 'utf8')
     const parsed = JSON.parse(raw) as Partial<AppState>
-    return {
+    const loaded: AppState = {
       ...structuredClone(INITIAL_APP_STATE),
       ...parsed,
       // live/transient state never survives a restart
@@ -37,6 +38,9 @@ export async function loadPersistedState(): Promise<AppState> {
       pendingRemoteOps: [],
       usage: { providers: {} }
     }
+    const workspace = loaded.workspaces.find((candidate) => candidate.id === loaded.activeWorkspaceId)
+    loaded.activeTaskId = startupTaskId(workspace, loaded.activeTaskId)
+    return loaded
   } catch {
     return structuredClone(INITIAL_APP_STATE)
   }

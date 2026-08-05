@@ -38,4 +38,17 @@ describe('first-class Primary renderer surfaces', () => {
     expect(launcher).not.toContain('confirm(')
     expect(panel).not.toContain('confirm(')
   })
+
+  it('exposes startup context settings and the Primary / last-task shortcut', () => {
+    const app = rendererSource('App.tsx')
+    const workspace = rendererSource('screens/WorkspaceView.tsx')
+    const status = rendererSource('components/StatusBar.tsx')
+
+    expect(workspace).toContain("value={workspace.startupContext ?? 'last'}")
+    expect(workspace).toContain("invoke('workspace:setStartupContext'")
+    expect(workspace).toContain('Last context')
+    expect(workspace).toContain('Primary')
+    expect(app).toContain("invoke('task:togglePrimaryLast'")
+    expect(status).toContain('⌘⇧P')
+  })
 })

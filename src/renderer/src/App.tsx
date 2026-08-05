@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Maximize2, Minimize2, SquareSplitHorizontal, SquareSplitVertical } from 'lucide-react'
 import { PUSH } from '@shared/ipc'
+import { isToggleContextShortcut } from '@shared/shortcuts'
 import type { AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
@@ -655,7 +656,7 @@ export default function App(): React.JSX.Element {
     syncContext(workspace?.id, task?.id)
   }, [workspace?.id, task?.id])
 
-  // global shortcuts: ⌘T terminal · ⌘⇧B browser · ⌘K launcher · ⌘⇧M mission control
+  // global shortcuts: ⌘T terminal · ⌘⇧P Primary/last task · ⌘K launcher
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.metaKey || e.ctrlKey)) return
@@ -672,6 +673,21 @@ export default function App(): React.JSX.Element {
       } else if (e.key.toLowerCase() === 'm' && e.shiftKey) {
         e.preventDefault()
         openMissionControl()
+      } else if (
+        isToggleContextShortcut({
+          type: 'keyDown',
+          key: e.key,
+          meta: e.metaKey,
+          control: e.ctrlKey,
+          shift: e.shiftKey,
+          alt: e.altKey,
+          isAutoRepeat: e.repeat
+        })
+      ) {
+        e.preventDefault()
+        if (workspace) {
+          void window.gris.invoke('task:togglePrimaryLast', { workspaceId: workspace.id })
+        }
       } else if (e.key.toLowerCase() === 'g' && e.shiftKey) {
         e.preventDefault()
         setRightPanel('git')
@@ -693,7 +709,7 @@ export default function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [workspace])
+  }, [workspace, task?.id])
 
   if (!workspace || !state) {
     return (

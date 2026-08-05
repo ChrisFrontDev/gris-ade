@@ -105,4 +105,40 @@ describe('persistence strips transient state', () => {
     const loaded = await loadPersistedState()
     expect(loaded.openTargets).toEqual([])
   })
+
+  it('applies each active workspace startup-context preference', async () => {
+    const state: AppState = structuredClone(INITIAL_APP_STATE)
+    state.workspaces.push({
+      id: 'ws-startup',
+      path: '/ws-startup',
+      name: 'startup',
+      worktreesDir: 'worktrees',
+      repos: [],
+      tasks: [
+        {
+          id: 'task-startup',
+          slug: 'startup',
+          title: 'Startup',
+          repoScopes: {},
+          worktrees: [],
+          effectiveRootPath: '/ws-startup',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'active'
+        }
+      ],
+      detectedUnregistered: [],
+      duplicateGroups: [],
+      startupContext: 'primary',
+      lastTaskId: 'task-startup'
+    })
+    state.activeWorkspaceId = 'ws-startup'
+    state.activeTaskId = 'task-startup'
+
+    await persistNow(state)
+    expect((await loadPersistedState()).activeTaskId).toBeUndefined()
+
+    state.workspaces[0].startupContext = 'last'
+    await persistNow(state)
+    expect((await loadPersistedState()).activeTaskId).toBe('task-startup')
+  })
 })

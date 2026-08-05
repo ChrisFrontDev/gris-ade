@@ -57,6 +57,7 @@ import {
   movePrimarySessionToTask,
   planPrimarySessionMove
 } from './tasks/promotePrimary'
+import { setActiveContext, setStartupContext, togglePrimaryLastContext } from './tasks/context'
 
 /** Typed wrapper so every handler is checked against the Actions contract. */
 function handle<K extends ActionName>(
@@ -88,17 +89,11 @@ export function registerIpcHandlers(): void {
       }
     })
   })
-  handle('task:setActive', ({ workspaceId, taskId }) => {
-    update((draft) => {
-      const ws = draft.workspaces.find((w) => w.id === workspaceId)
-      if (!ws) return
-      draft.activeWorkspaceId = workspaceId
-      draft.activeTaskId =
-        taskId && ws.tasks.some((t) => t.id === taskId && t.status === 'active')
-          ? taskId
-          : undefined
-    })
-  })
+  handle('workspace:setStartupContext', ({ workspaceId, startupContext }) =>
+    setStartupContext(workspaceId, startupContext)
+  )
+  handle('task:setActive', ({ workspaceId, taskId }) => setActiveContext(workspaceId, taskId))
+  handle('task:togglePrimaryLast', ({ workspaceId }) => togglePrimaryLastContext(workspaceId))
   handle('workspace:refresh', ({ workspaceId }) => refreshWorkspace(workspaceId))
   handle('workspace:remove', ({ workspaceId }) => {
     update((draft) => {

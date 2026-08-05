@@ -125,6 +125,12 @@ export interface WorkspaceRoot {
   tasks: TaskRecord[]
   detectedUnregistered: DetectedRepo[]
   duplicateGroups: DuplicateGroup[]
+  /** Which checkout context should be restored when the app starts.
+   *  Optional for legacy state; absence means `last`. */
+  startupContext?: 'last' | 'primary'
+  /** Most recently selected active task. Retained when switching to Primary
+   *  so the context-toggle shortcut can return to it. */
+  lastTaskId?: string
 }
 
 /** Live git state for one repo. Never persisted — always re-derived from git. */

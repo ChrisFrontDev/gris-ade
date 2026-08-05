@@ -19,3 +19,15 @@ export function isCloseTabShortcut(input: KeyboardShortcutInput): boolean {
     input.key.toLowerCase() === 'w'
   )
 }
+
+/** Exact Cmd/Ctrl+Shift+P toggles Primary / last task context. */
+export function isToggleContextShortcut(input: KeyboardShortcutInput): boolean {
+  return (
+    input.type === 'keyDown' &&
+    !input.isAutoRepeat &&
+    (input.meta || input.control) &&
+    input.shift &&
+    !input.alt &&
+    input.key.toLowerCase() === 'p'
+  )
+}

@@ -66,6 +66,34 @@ function CommandBar({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Elem
   )
 }
 
+function ContextPreferences({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Element {
+  return (
+    <section className="flex items-center justify-between gap-4 rounded-lg border border-border bg-panel/50 p-3">
+      <div className="min-w-0">
+        <p className="text-xs font-medium">Startup context</p>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          Choose this workspace's checkout when Gris starts. Toggle Primary and the last task with{' '}
+          <span className="font-mono text-foreground/80">⌘⇧P</span>.
+        </p>
+      </div>
+      <select
+        aria-label="Startup context"
+        className="shrink-0 rounded border border-input bg-background px-2 py-1 font-mono text-xs"
+        value={workspace.startupContext ?? 'last'}
+        onChange={(event) =>
+          void window.gris.invoke('workspace:setStartupContext', {
+            workspaceId: workspace.id,
+            startupContext: event.target.value as 'last' | 'primary'
+          })
+        }
+      >
+        <option value="last">Last context</option>
+        <option value="primary">Primary</option>
+      </select>
+    </section>
+  )
+}
+
 /** The overview tab: repo table, active tasks, scoped command runner. */
 export function WorkspaceView({
   workspace,
@@ -86,6 +114,7 @@ export function WorkspaceView({
         </button>
       </div>
 
+      <ContextPreferences workspace={workspace} />
       <DuplicateResolver workspace={workspace} />
       <RepoTable workspace={workspace} state={state} />
       <TaskPanel workspace={workspace} />

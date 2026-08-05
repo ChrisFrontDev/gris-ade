@@ -5,7 +5,7 @@ This document describes the authoritative path for user actions and background u
 ## Application startup and state propagation
 
 1. `src/main/index.ts` waits for Electron readiness and loads the persisted JSON snapshot.
-2. `persistence.loadPersistedState` merges durable data with `INITIAL_APP_STATE` and clears transient Git, agent, command, violation, approval, and usage fields.
+2. `persistence.loadPersistedState` merges durable data with `INITIAL_APP_STATE`, clears transient Git, agent, command, violation, approval, and usage fields, then applies the active workspace's startup preference. `primary` clears the restored task; `last` (and legacy records without a preference) restores it only if that task is still active.
 3. Main registers typed IPC handlers, auditing, background watchers, usage polling, and the main window.
 4. Renderer `store.ts` requests the initial state and subscribes to `push:state`.
 5. Every main-process `update()` broadcasts a complete snapshot and schedules an atomic persisted write.
@@ -42,6 +42,8 @@ Partial setup failures remain recorded so successful worktrees stay usable and f
 ## Working-context selection and navigation
 
 Clicking a task or primary group calls `task:setActive`. Main stores `activeWorkspaceId`/`activeTaskId`. Before paint, App mirrors that context into `uiStore`. The store snapshots the departing context's grid, pane sizes, tab assignments, per-pane active tabs, focus, and maximization, then restores or initializes the destination layout. Primary is a separate context from every task, and identical task IDs in different workspaces remain separate because the workspace ID is part of the key.
+
+Selecting a task also records that workspace's `lastTaskId`; selecting Primary intentionally leaves it intact. `Cmd/Ctrl+Shift+P` calls `task:togglePrimaryLast`: an active task moves to Primary, while Primary returns to the remembered task only when it remains active. Task creation and Primary-to-worktree promotion also seed `lastTaskId`; cleanup clears it when the remembered task becomes cleaned. Workspace settings persist `last context` or `Primary` through `workspace:setStartupContext` without changing the current context immediately.
 
 App keeps every visited context grid mounted in a stable keyed wrapper. Inactive wrappers are invisible and ignore pointer events, but retain their dimensions; xterm, Monaco, and webview children therefore keep runtime state without resizing PTYs to zero. Overview, review, mission, transcript, diff, and board surfaces render only in the active context.
 

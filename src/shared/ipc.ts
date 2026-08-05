@@ -39,6 +39,10 @@ export interface Actions {
   'workspace:pickAndAdd': { req: void; res: { workspaceId: string } | null }
   'workspace:add': { req: { path: string }; res: { workspaceId: string } }
   'workspace:setActive': { req: { workspaceId: string }; res: void }
+  'workspace:setStartupContext': {
+    req: { workspaceId: string; startupContext: 'last' | 'primary' }
+    res: void
+  }
   'workspace:refresh': { req: { workspaceId: string }; res: void }
   'workspace:remove': { req: { workspaceId: string }; res: void }
 
@@ -86,6 +90,8 @@ export interface Actions {
   /** Select the working context: a task (tabs/git follow it) or, with
    *  taskId omitted, the workspace's primary checkouts. */
   'task:setActive': { req: { workspaceId: string; taskId?: string }; res: void }
+  /** Toggle between Primary and the most recently selected still-active task. */
+  'task:togglePrimaryLast': { req: { workspaceId: string }; res: void }
   /** Pin a task to a kanban column; null clears the manual placement. */
   'task:setBoardColumn': {
     req: { workspaceId: string; taskId: string; column: BoardColumn | null }

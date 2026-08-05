@@ -160,6 +160,7 @@ export async function createTask(
       t.setupDurationMs = Date.now() - setupStarted
       // a freshly created task becomes the working context
       draft.activeTaskId = t.id
+      ws.lastTaskId = t.id
     }
   })
   await refreshGitStatus(workspaceId)
@@ -490,7 +491,10 @@ export async function cleanupTask(
     if (t.worktrees.length === 0) t.status = 'cleaned'
     t.effectiveRootPath = computeEffectiveRoot(ws, t)
     // a cleaned task can no longer be the working context
-    if (t.status === 'cleaned' && draft.activeTaskId === t.id) draft.activeTaskId = undefined
+    if (t.status === 'cleaned') {
+      if (draft.activeTaskId === t.id) draft.activeTaskId = undefined
+      if (ws.lastTaskId === t.id) ws.lastTaskId = undefined
+    }
   })
 
   // tidy the task directory ONLY if it is genuinely empty — detached

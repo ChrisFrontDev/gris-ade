@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { isCloseTabShortcut, type KeyboardShortcutInput } from '../../src/shared/shortcuts'
+import {
+  isCloseTabShortcut,
+  isToggleContextShortcut,
+  type KeyboardShortcutInput
+} from '../../src/shared/shortcuts'
 
 const base: KeyboardShortcutInput = {
   type: 'keyDown',
@@ -22,5 +26,22 @@ describe('isCloseTabShortcut', () => {
     expect(isCloseTabShortcut({ ...base, shift: true })).toBe(false)
     expect(isCloseTabShortcut({ ...base, alt: true })).toBe(false)
     expect(isCloseTabShortcut({ ...base, key: 'q' })).toBe(false)
+  })
+})
+
+describe('isToggleContextShortcut', () => {
+  const toggle = { ...base, key: 'p', shift: true }
+
+  it('accepts exact Cmd/Ctrl+Shift+P', () => {
+    expect(isToggleContextShortcut(toggle)).toBe(true)
+    expect(isToggleContextShortcut({ ...toggle, meta: false, control: true, key: 'P' })).toBe(true)
+  })
+
+  it('rejects repeats, key-up, Alt, missing Shift, and other keys', () => {
+    expect(isToggleContextShortcut({ ...toggle, type: 'keyUp' })).toBe(false)
+    expect(isToggleContextShortcut({ ...toggle, isAutoRepeat: true })).toBe(false)
+    expect(isToggleContextShortcut({ ...toggle, alt: true })).toBe(false)
+    expect(isToggleContextShortcut({ ...toggle, shift: false })).toBe(false)
+    expect(isToggleContextShortcut({ ...toggle, key: 'k' })).toBe(false)
   })
 })
