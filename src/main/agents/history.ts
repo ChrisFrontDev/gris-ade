@@ -3,6 +3,8 @@ import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile
 import { join } from 'node:path'
 import { app } from 'electron'
 import type {
+  AgentLaunchCheckpoint,
+  AgentScope,
   AgentSessionHistoryEntry,
   AgentSessionRecord,
   AgentSessionTranscript,
@@ -55,6 +57,13 @@ type StructuredHistoryMetadata = Pick<
 type FoldedSession = AgentSessionRecord &
   Partial<StructuredHistoryMetadata> & { outputLines?: number }
 
+export interface AgentSessionRelocation {
+  scope: AgentScope
+  cwd?: string
+  worktreeId?: string
+  launchCheckpoint?: AgentLaunchCheckpoint
+}
+
 type SessionEvent =
   | ({ type: 'start' } & AgentSessionRecord)
   | {
@@ -65,6 +74,7 @@ type SessionEvent =
       outputLines?: number
       metadata?: Partial<StructuredHistoryMetadata>
     }
+  | ({ type: 'relocate'; id: string; relocatedAt: string } & AgentSessionRelocation)
 
 function historyDir(): string {
   return join(app.getPath('userData'), 'sessions')
@@ -111,6 +121,22 @@ export async function recordSessionExit(id: string, exitCode: number): Promise<v
     outputLines,
     metadata: structured ? structuredMetadata(structured) : undefined
   })
+}
+
+/** Relocate future resume/review routing after a clean Primary branch is
+ * promoted into a task worktree. Provider identity and transcript stay put. */
+export async function recordSessionRelocation(
+  id: string,
+  relocation: AgentSessionRelocation
+): Promise<void> {
+  await appendEvent({
+    type: 'relocate',
+    id,
+    relocatedAt: new Date().toISOString(),
+    ...relocation
+  })
+  const active = activeRecords.get(id)
+  if (active) Object.assign(active, relocation)
 }
 
 // ---------------------------------------------------------------- transcripts
@@ -241,6 +267,14 @@ async function foldIndex(): Promise<Map<string, FoldedSession>> {
         rec.endedAt = ev.endedAt
         rec.outputLines = ev.outputLines
         Object.assign(rec, ev.metadata)
+      }
+    } else if (ev.type === 'relocate') {
+      const rec = byId.get(ev.id)
+      if (rec) {
+        rec.scope = ev.scope
+        rec.cwd = ev.cwd
+        rec.worktreeId = ev.worktreeId
+        rec.launchCheckpoint = ev.launchCheckpoint
       }
     }
   }
@@ -394,7 +428,16 @@ export async function listSessionHistory(limit = 100): Promise<AgentSessionHisto
 /** Resolve one durable or live session without applying the history list cap. */
 export async function findAgentSession(id: string): Promise<AgentSessionRecord | undefined> {
   const live = getState().agentSessions.find((session) => session.id === id)
-  return live ?? (await foldIndex()).get(id)
+  const durable = (await foldIndex()).get(id)
+  if (!live) {
+    return durable?.status === 'running' ? { ...durable, status: 'exited' } : durable
+  }
+  return {
+    ...durable,
+    ...live,
+    providerSessionId: live.providerSessionId ?? durable?.providerSessionId,
+    launchCheckpoint: live.launchCheckpoint ?? durable?.launchCheckpoint
+  }
 }
 
 export async function readTranscript(

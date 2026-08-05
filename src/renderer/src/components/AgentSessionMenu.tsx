@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { FileDiff, FolderOpen, Play, ScrollText, SquareTerminal } from 'lucide-react'
+import { FileDiff, FolderGit2, FolderOpen, Play, ScrollText, SquareTerminal } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** Compact overflow actions for one agent-history row. */
@@ -10,12 +10,14 @@ export function AgentSessionMenu({
   hasConversation,
   hasTerminalReplay,
   canReview,
+  canMoveToWorktree,
   canReveal,
   revealLabel,
   onOpenTerminal,
   onOpenConversation,
   onOpenTerminalReplay,
   onReview,
+  onMoveToWorktree,
   onReveal,
   onClose
 }: {
@@ -25,19 +27,21 @@ export function AgentSessionMenu({
   hasConversation: boolean
   hasTerminalReplay: boolean
   canReview: boolean
+  canMoveToWorktree: boolean
   canReveal: boolean
   revealLabel: string
   onOpenTerminal: () => void
   onOpenConversation: () => void
   onOpenTerminalReplay: () => void
   onReview: () => void
+  onMoveToWorktree: () => void
   onReveal: () => void
   onClose: () => void
 }): React.JSX.Element {
   const firstAction = useRef<HTMLButtonElement>(null)
   const width = 216
   const left = Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))
-  const top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - 152))
+  const top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - 208))
   const row =
     'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[11px] outline-none hover:bg-accent focus:bg-accent disabled:pointer-events-none disabled:opacity-35'
 
@@ -88,6 +92,13 @@ export function AgentSessionMenu({
         </button>
         <button className={row} disabled={!canReview} onClick={() => run(onReview)}>
           <FileDiff size={13} /> Review this agent’s changes
+        </button>
+        <button
+          className={row}
+          disabled={!canMoveToWorktree}
+          onClick={() => run(onMoveToWorktree)}
+        >
+          <FolderGit2 size={13} /> Move to worktree…
         </button>
         <div className="my-1 border-t border-border" />
         <button

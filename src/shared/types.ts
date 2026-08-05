@@ -304,6 +304,23 @@ export interface AgentSessionTranscript {
   structured?: AgentStructuredTranscript
 }
 
+export interface AgentMoveWorktreeRepoPlan {
+  repoId: string
+  repoName: string
+  branch: string
+  baseBranch: string
+  worktreePath: string
+}
+
+/** Live, read-only eligibility result for promoting a Primary agent branch. */
+export interface AgentMoveWorktreePlan {
+  eligible: boolean
+  reason?: string
+  suggestedTitle: string
+  suggestedSlug: string
+  repos: AgentMoveWorktreeRepoPlan[]
+}
+
 /** A shim-blocked remote git op awaiting user approval. Transient.
  *  ts/command/cwd is the identity triple agent:approveRemote expects. */
 export interface PendingRemoteOp {

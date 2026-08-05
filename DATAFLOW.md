@@ -212,6 +212,10 @@ Every row favors the provider-generated title, then an explicit launch title, th
 
 For checkpointed sessions, `Review this agent's changes` restores the stored context and opens a session-specific Review tab. `diff:agent` re-resolves every recorded `GitTarget`, compares the current checkout with its launch commit plus dirty-file snapshots, and removes files whose content is unchanged from launch. `diff:agentFile` returns the launch-time and current contents. Each resumed launch receives a new checkpoint, so its review is scoped to that managed run. Legacy sessions without checkpoint metadata keep history, transcript, and resume support but disable agent-specific review.
 
+Completed checkpointed Primary sessions with a provider-native ID expose `Move to worktree`. The confirmation dialog calls `agent:moveToWorktreePlan` for fresh status, branch, base, exclusion, collision, and checkout checks. Dirty, running, detached, legacy, already-task-scoped, base-branch-work, and unavailable-identity cases are informational blockers; Gris never commits, stashes, resets, or deletes to make them eligible.
+
+On confirmation, `agent:moveToWorktree` revalidates each checkout under its repository lock, switches Primary from the working branch to the configured base, creates existing-branch worktrees in the standard task topology, and records a ready task. Any pre-commit setup failure removes created worktrees deepest-first and switches Primary back to its original branches. Success appends a durable session-relocation event, remaps launch-checkpoint targets to the new worktrees, retains the provider session ID, selects the task context, and makes later resume/review actions operate there.
+
 ## Git and review flow
 
 Git panel actions send a typed `GitTarget`. Main resolves it to a registered Primary checkout or ready task worktree, runs the operation through the Git layer, audits mutations, refreshes status, and broadcasts results. Primary surfaces also show an informational `PRIMARY · LIVE CHECKOUT` indicator with aggregate dirty, ahead, and conflict counts; it does not gate agent launch.

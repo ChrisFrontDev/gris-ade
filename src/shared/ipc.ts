@@ -1,5 +1,6 @@
 import type {
   AgentScope,
+  AgentMoveWorktreePlan,
   AgentSessionHistoryEntry,
   AgentSessionTranscript,
   AppState,
@@ -143,6 +144,16 @@ export interface Actions {
   'agent:sessionTranscript': {
     req: { id: string }
     res: AgentSessionTranscript
+  }
+  /** Read-only safety/checkout plan for moving a completed Primary session. */
+  'agent:moveToWorktreePlan': {
+    req: { sessionId: string; slug?: string }
+    res: AgentMoveWorktreePlan
+  }
+  /** Promote clean Primary branches into a task and relocate session resume state. */
+  'agent:moveToWorktree': {
+    req: { sessionId: string; title: string; slug: string }
+    res: { workspaceId: string; taskId: string }
   }
   /** Remote git operations the shim blocked for this task (pending approval). */
   'agent:blockedOps': {

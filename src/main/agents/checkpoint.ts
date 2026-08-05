@@ -208,12 +208,13 @@ function snapshotFor(
   repo: AgentCheckpointRepo,
   path: string
 ): Buffer | undefined {
-  const snapshot = stored?.snapshots.find(
+  const candidates = stored?.snapshots.filter(
     (candidate) =>
       candidate.repoId === repo.repoId &&
-      candidate.worktreeId === repo.worktreeId &&
       candidate.path === path
   )
+  const snapshot =
+    candidates?.find((candidate) => candidate.worktreeId === repo.worktreeId) ?? candidates?.[0]
   return snapshot ? Buffer.from(snapshot.contentBase64, 'base64') : undefined
 }
 

@@ -233,7 +233,7 @@ function containingWorktree(
  * checked out — exactly where a nested child worktree must go. An empty
  * dir holds no work; clear it instead of failing the child.
  */
-async function removeEmptyDirArtifact(path: string): Promise<void> {
+export async function removeEmptyDirArtifact(path: string): Promise<void> {
   try {
     const entries = await readdir(path)
     if (entries.length === 0) await rmdir(path)

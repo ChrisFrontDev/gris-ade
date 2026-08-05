@@ -17,7 +17,7 @@ The main process owns all privileged effects:
 - `workspace/`: workspace config, discovery, registration, ownership, and file access.
 - `tasks/`: task planning/creation/retry, effective-root computation, task metadata, and cleanup.
 - `git/`: command execution, locks, status, diff, worktrees, branches, staging, commit history, and sync.
-- `agents/`: agent spawning, read-only launch checkpoints, session history, approvals, and blocked-operation observation.
+- `agents/`: agent spawning, read-only launch checkpoints, relocatable session history, approvals, and blocked-operation observation.
 - `terminal/`: PTY lifecycle and audited Git/`gh` shims.
 - `commands/`: scoped command execution and audit records.
 - `usage/`: Claude/Codex usage polling.
@@ -51,7 +51,7 @@ Key UI areas are:
 - `components/FilePanel.tsx`: context-aware file explorer, row actions, and inline file/folder creation.
 - `components/FileEntryIcon.tsx`: compact file-type and open/closed-folder icon presentation; repository hue dots remain a separate identity signal.
 - `components/GitPanel.tsx`: source-control operations for one checkout at a time.
-- `components/AgentPanel.tsx`: active-context session history with summaries, metadata, details, and live/transcript actions.
+- `components/AgentPanel.tsx`: active-context session history with summaries, metadata, details, review, resume, and Primary-to-worktree promotion actions.
 - `components/AgentSessionMenu.tsx`: anchored overflow actions for one session row.
 - `components/TranscriptTab.tsx`: provider-native read-only conversation with a separately labeled, explicit raw terminal replay.
 - `screens/ReviewView.tsx`: context and launch-checkpoint diffs grouped by repository.
@@ -134,6 +134,8 @@ All application Git effects go through `src/main/git/exec.ts` and repository-lev
 
 Before a managed PTY starts, `agents/checkpoint.ts` captures each relevant checkout's `HEAD` and the working-copy content of paths that already differ from it. Capture runs only read-only Git and filesystem operations. Snapshot payloads live outside the append-only history index under `userData/sessions/checkpoints`; history stores serializable hashes and target metadata. Agent-specific review compares the current authorized checkout with that launch baseline, so unchanged pre-existing dirt disappears while later committed and uncommitted work remains visible. Individual payloads over 2 MB and aggregate payloads over 20 MB retain hashes for change detection but render as unavailable/binary diffs. Checkpoint payloads follow session-history retention.
 
+`tasks/promotePrimary.ts` owns the Primary-to-worktree transaction. A live preflight requires an exited, checkpointed Primary session with a provider identity; every checkpoint checkout must be clean, attached to a local non-detached branch, and able to return to its configured local base. Repositories with no post-launch work already on base remain out of scope; post-launch commits made directly on base are blocked until the user creates a working branch. Execution revalidates status under repository locks, switches Primary checkouts to base, and checks out the existing working branches into the normal derived task paths. Nested root-repository topology is preserved. If setup fails before task/session state is committed, created worktrees are removed deepest-first and switched Primary branches are restored. The completed task remaps checkpoint targets and appends a relocation event to durable history, preserving the provider session ID for resume in the new worktree.
+
 Agent PTYs receive a shimmed `PATH`. The Git/`gh` shims audit commands and gate remote-affecting operations. Task audit paths retain their historical task IDs; Primary audit and shim state is isolated per workspace. Explicit user approval reruns a blocked operation once through the same context's audited path after revalidating that its CWD is an allowed Primary root or task root/worktree. An audit bridge also records application-initiated Git mutations.
 
 ## Cleanup architecture
@@ -152,7 +154,7 @@ The full `CleanupDialog` exposes per-worktree choices. The task ellipsis is a sh
 - Pure transformations and parsing use fast Vitest unit tests.
 - Tab close selection, drop-region calculation, grid insertion order, and shortcut recognition have focused pure tests.
 - Context-layout tests cover task-to-task, task-to-primary, cross-workspace isolation, exact restoration, and late async tab routing.
-- Primary-mode tests cover managed workspace/repository launches, context-aware resume/history, isolated audit approvals, Mission Control routing, multi-repository review, and launch-checkpoint subtraction against real Git fixtures.
+- Primary-mode tests cover managed workspace/repository launches, context-aware resume/history, isolated audit approvals, Mission Control routing, multi-repository review, launch-checkpoint subtraction, clean branch promotion, dirty/base-branch blockers, and coordinated nested-worktree promotion against real Git fixtures.
 - File-explorer tests cover filename-to-icon classification, toolbar/paste target selection, clipboard shortcut routing, exclusive entry creation, recursive file/folder copy, collision suffixes, cross-workspace paste, descendant-loop rejection, rename collisions/content preservation, recursive delete, protected roots, traversal/symlink escape rejection, external recorded-worktree writes, clipboard lifecycle, and open-editor path reconciliation.
 - Agent-session tests cover task/workspace scoping, live/history precedence, attention ordering, stale/post-exit lifecycle rejection, the real generated hook shim, provider hook configuration, provider-title priority, message-count activity, Claude JSONL parsing, Codex SQLite/rollout parsing, exact-ID and guarded time/CWD matching, structured IPC reads, and alternate-screen replay fallback. Codex fixtures use a real temporary SQLite database rather than a mocked query layer.
 - Git and worktree behavior uses temporary repositories in `tests/fixtures/makeFixture.ts`.

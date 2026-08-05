@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { appendFile, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { app } from 'electron'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSessionRecord } from '../../src/shared/types'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
 import { replaceState, update } from '../../src/main/store'
@@ -14,12 +15,12 @@ import {
   pruneHistory,
   readTranscript,
   recordSessionExit,
+  recordSessionRelocation,
   recordSessionStart
 } from '../../src/main/agents/history'
 
-// the electron stub maps userData to tmpdir(); the sessions dir is shared
-// across the whole test run, so every assertion is keyed by a fresh UUID
-const indexFile = join(tmpdir(), 'sessions', 'index.jsonl')
+const historyRoot = join(tmpdir(), `gris-history-test-${randomUUID()}`)
+const indexFile = join(historyRoot, 'sessions', 'index.jsonl')
 
 function makeRecord(id: string, startedAt = new Date().toISOString()): AgentSessionRecord {
   return {
@@ -36,6 +37,15 @@ function makeRecord(id: string, startedAt = new Date().toISOString()): AgentSess
 }
 
 describe('agent session history', () => {
+  beforeAll(() => {
+    vi.spyOn(app, 'getPath').mockReturnValue(historyRoot)
+  })
+
+  afterAll(async () => {
+    vi.restoreAllMocks()
+    await rm(historyRoot, { recursive: true, force: true })
+  })
+
   beforeEach(() => {
     replaceState(structuredClone(INITIAL_APP_STATE))
   })
@@ -68,6 +78,48 @@ describe('agent session history', () => {
       repos: [{ repoId: 'repo', worktreeId: 'wt', head: 'abc123' }]
     })
     expect(entry?.taskId).toBe('task')
+  })
+
+  it('relocates durable resume and checkpoint targets without changing provider identity', async () => {
+    const id = randomUUID()
+    await recordSessionStart({
+      ...makeRecord(id),
+      scope: { kind: 'primary' },
+      taskId: undefined,
+      worktreeId: undefined,
+      providerSessionId: 'provider-session-123',
+      launchCheckpoint: {
+        version: 1,
+        capturedAt: '2026-08-05T12:00:00.000Z',
+        repos: [{ repoId: 'repo', head: 'abc123', files: [] }]
+      }
+    })
+    await recordSessionRelocation(id, {
+      scope: { kind: 'task', taskId: 'promoted-task' },
+      cwd: '/workspace/worktrees/promoted/repo',
+      worktreeId: 'promoted-worktree',
+      launchCheckpoint: {
+        version: 1,
+        capturedAt: '2026-08-05T12:00:00.000Z',
+        repos: [
+          {
+            repoId: 'repo',
+            worktreeId: 'promoted-worktree',
+            head: 'abc123',
+            files: []
+          }
+        ]
+      }
+    })
+
+    const entry = (await listSessionHistory(1000)).find((session) => session.id === id)
+    expect(entry).toMatchObject({
+      scope: { kind: 'task', taskId: 'promoted-task' },
+      cwd: '/workspace/worktrees/promoted/repo',
+      worktreeId: 'promoted-worktree',
+      providerSessionId: 'provider-session-123'
+    })
+    expect(entry?.launchCheckpoint?.repos[0].worktreeId).toBe('promoted-worktree')
   })
 
   it('a start with no exit and no live session folds to exited/unknown (crash path)', async () => {
@@ -281,7 +333,7 @@ describe('agent session history', () => {
     appendTranscriptChunk(id, 'after-the-cap')
     await recordSessionExit(id, 0)
 
-    const { size } = await stat(join(tmpdir(), 'sessions', 'transcripts', `${id}.txt`))
+    const { size } = await stat(join(historyRoot, 'sessions', 'transcripts', `${id}.txt`))
     expect(size).toBeLessThanOrEqual(10 * 1024 * 1024 + 100)
     const tail = await readTranscript(id)
     expect(tail.content).toContain('--- transcript truncated at 10MB ---')
@@ -318,6 +370,8 @@ describe('agent session history', () => {
     expect(entries.map((s) => s.id)).toEqual([ids[2], ids[1]])
     // survivors keep exit info and transcripts; the pruned one loses its file
     expect(entries[0]).toMatchObject({ status: 'exited', exitCode: 0, hasTranscript: true })
-    await expect(readFile(join(tmpdir(), 'sessions', 'transcripts', `${ids[0]}.txt`))).rejects.toThrow()
+    await expect(
+      readFile(join(historyRoot, 'sessions', 'transcripts', `${ids[0]}.txt`))
+    ).rejects.toThrow()
   })
 })

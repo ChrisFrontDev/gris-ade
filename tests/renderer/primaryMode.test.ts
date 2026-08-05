@@ -11,6 +11,7 @@ describe('first-class Primary renderer surfaces', () => {
     const launcher = rendererSource('components/CommandMenu.tsx')
     const panel = rendererSource('components/AgentPanel.tsx')
     const sessionMenu = rendererSource('components/AgentSessionMenu.tsx')
+    const moveDialog = rendererSource('components/MoveAgentToWorktreeDialog.tsx')
 
     expect(sidebar).toContain("onSpawnAgent({ kind: 'primary' }")
     expect(launcher).toContain("{ kind: 'primary' } as const")
@@ -19,6 +20,10 @@ describe('first-class Primary renderer surfaces', () => {
     expect(panel).toContain('Launch Claude or Codex here')
     expect(panel).toContain('openAgentReviewTab(')
     expect(sessionMenu).toContain('Review this agent’s changes')
+    expect(sessionMenu).toContain('Move to worktree…')
+    expect(panel).toContain("sessionScope.kind === 'primary'")
+    expect(moveDialog).toContain("invoke('agent:moveToWorktreePlan'")
+    expect(moveDialog).toContain('It will not commit, stash, reset, push, or delete anything.')
     expect(panel).not.toContain('Launch Claude or Codex from a task worktree.')
   })
 

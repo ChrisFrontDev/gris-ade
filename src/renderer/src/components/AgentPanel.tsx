@@ -38,6 +38,7 @@ import {
 } from '../uiStore'
 import { AgentLogo } from './AgentLogo'
 import { AgentSessionMenu } from './AgentSessionMenu'
+import { MoveAgentToWorktreeDialog } from './MoveAgentToWorktreeDialog'
 import { PanelSwitch } from './PanelSwitch'
 
 function previewParts(preview: string | undefined, session: AgentSessionRecord): {
@@ -235,6 +236,10 @@ export function AgentPanel({
   const [workspaceExpanded, setWorkspaceExpanded] = useState(true)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ sessionId: string; anchor: DOMRect } | null>(null)
+  const [movingSession, setMovingSession] = useState<{
+    sessionId: string
+    title: string
+  } | null>(null)
   const [resumingId, setResumingId] = useState<string | null>(null)
   const [sessionFilter, setSessionFilter] = useState<'all' | 'primary' | 'tasks'>('all')
 
@@ -397,7 +402,8 @@ export function AgentPanel({
   }
 
   return (
-    <aside className="relative flex w-full flex-col overflow-hidden border-l border-border bg-[#171819]">
+    <>
+      <aside className="relative flex w-full flex-col overflow-hidden border-l border-border bg-[#171819]">
       <div
         className="shrink-0 border-b border-white/[0.07]"
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
@@ -570,6 +576,11 @@ export function AgentPanel({
                   !!resumableScope(session) &&
                   session.launchCheckpoint.repos.length > 0 &&
                   checkpointTargetsAvailable === true
+                const canMoveToWorktree =
+                  sessionScope.kind === 'primary' &&
+                  session.status === 'exited' &&
+                  !!session.launchCheckpoint?.repos.length &&
+                  !!providerSessionId
 
                 return (
                   <li key={session.id} className="bg-black/[0.025]">
@@ -691,6 +702,7 @@ export function AgentPanel({
                         hasConversation={hasConversation}
                         hasTerminalReplay={hasTranscript}
                         canReview={canReview}
+                        canMoveToWorktree={canMoveToWorktree}
                         canReveal={!!revealPath}
                         revealLabel={sessionScope.kind === 'primary' ? 'checkout' : 'worktree'}
                         onOpenTerminal={() => void openTerminal(session)}
@@ -701,6 +713,9 @@ export function AgentPanel({
                           void openTranscript(session, structuredTitle, 'terminal')
                         }
                         onReview={() => void reviewAgentChanges(session, title)}
+                        onMoveToWorktree={() =>
+                          setMovingSession({ sessionId: session.id, title })
+                        }
                         onReveal={() => {
                           if (revealPath) {
                             void window.gris.invoke('fs:reveal', { path: revealPath })
@@ -717,6 +732,15 @@ export function AgentPanel({
         )}
       </div>
 
-    </aside>
+      </aside>
+      {movingSession && (
+        <MoveAgentToWorktreeDialog
+          sessionId={movingSession.sessionId}
+          sessionTitle={movingSession.title}
+          onMoved={() => void refresh(false)}
+          onClose={() => setMovingSession(null)}
+        />
+      )}
+    </>
   )
 }

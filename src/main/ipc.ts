@@ -53,6 +53,10 @@ import {
   setTaskBoardColumn,
   setWorktreeBaseRef
 } from './tasks/tasks'
+import {
+  movePrimarySessionToTask,
+  planPrimarySessionMove
+} from './tasks/promotePrimary'
 
 /** Typed wrapper so every handler is checked against the Actions contract. */
 function handle<K extends ActionName>(
@@ -179,6 +183,12 @@ export function registerIpcHandlers(): void {
     sessions: await listSessionHistory(limit ?? 100)
   }))
   handle('agent:sessionTranscript', ({ id }) => readTranscript(id))
+  handle('agent:moveToWorktreePlan', ({ sessionId, slug }) =>
+    planPrimarySessionMove(sessionId, slug)
+  )
+  handle('agent:moveToWorktree', ({ sessionId, title, slug }) =>
+    movePrimarySessionToTask(sessionId, title, slug)
+  )
   handle('agent:blockedOps', async ({ workspaceId, scope }) => ({
     ops: await listBlockedOps(workspaceId, scope)
   }))
