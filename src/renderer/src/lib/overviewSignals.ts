@@ -9,9 +9,9 @@ import type { AppState, TestOutcome, WorkspaceRoot } from '@shared/types'
 
 export type AttentionItem =
   | { kind: 'status-error'; repoId: string; repoName: string; message: string }
-  | { kind: 'pending-ops'; count: number }
+  | { kind: 'approval'; count: number }
   | { kind: 'dirty'; repoId: string; repoName: string; changed: number }
-  | { kind: 'ahead'; repoId: string; repoName: string; ahead: number }
+  | { kind: 'unpushed'; repoId: string; repoName: string; ahead: number }
 
 /**
  * What in this workspace needs the user right now, most urgent first:
@@ -28,7 +28,7 @@ export function overviewAttentionItems(
     if (message) items.push({ kind: 'status-error', repoId: repo.id, repoName: repo.name, message })
   }
   const pending = state.pendingRemoteOps.filter((op) => op.workspaceId === workspace.id).length
-  if (pending > 0) items.push({ kind: 'pending-ops', count: pending })
+  if (pending > 0) items.push({ kind: 'approval', count: pending })
   for (const repo of workspace.repos) {
     const status = state.gitStatus[repo.id]
     if (!status) continue
@@ -37,7 +37,7 @@ export function overviewAttentionItems(
       items.push({ kind: 'dirty', repoId: repo.id, repoName: repo.name, changed })
     }
     if (status.ahead > 0) {
-      items.push({ kind: 'ahead', repoId: repo.id, repoName: repo.name, ahead: status.ahead })
+      items.push({ kind: 'unpushed', repoId: repo.id, repoName: repo.name, ahead: status.ahead })
     }
   }
   return items

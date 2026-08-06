@@ -95,7 +95,7 @@ describe('overviewAttentionItems', () => {
         { workspaceId: 'other', scope: { kind: 'primary' }, ts: '', command: 'git push', cwd: '/x' }
       ]
     })
-    expect(items[0]).toEqual({ kind: 'pending-ops', count: 1 })
+    expect(items[0]).toEqual({ kind: 'approval', count: 1 })
     expect(items[1]?.kind).toBe('dirty')
   })
 
@@ -116,7 +116,7 @@ describe('overviewAttentionItems', () => {
       ...EMPTY,
       gitStatus: { api: status('api', { ahead: 2 }) }
     })
-    expect(items).toEqual([{ kind: 'ahead', repoId: 'api', repoName: 'api', ahead: 2 }])
+    expect(items).toEqual([{ kind: 'unpushed', repoId: 'api', repoName: 'api', ahead: 2 }])
   })
 })
 

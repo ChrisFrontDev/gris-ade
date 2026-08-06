@@ -333,11 +333,11 @@ function WorkspaceSection({
           {workspace.name}
         </span>
         <span
-          className="ml-auto font-mono text-[10px] text-muted-foreground/70 group-hover:hidden"
+          className="ml-auto flex items-center gap-1 group-hover:hidden"
           title={`${activeTasks.length > 0 ? `${plural(activeTasks.length, 'active task')} · ` : ''}${plural(workspace.repos.length, 'registered repo')}`}
         >
-          {activeTasks.length > 0 && `${activeTasks.length}t · `}
-          {workspace.repos.length}r
+          {activeTasks.length > 0 && <Chip variant="neutral">{activeTasks.length}t</Chip>}
+          <Chip variant="neutral">{workspace.repos.length}r</Chip>
         </span>
         <button
           className="ml-auto hidden shrink-0 rounded px-1 py-px font-mono text-[11px] text-muted-foreground hover:bg-background/40 hover:text-foreground group-hover:inline"
@@ -532,7 +532,10 @@ function PrimaryGroup({
                 {status?.dirty && (
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400/90"
-                    title="dirty"
+                    title={plural(
+                      status.staged.length + status.unstaged.length + status.untracked.length,
+                      'changed file'
+                    )}
                   />
                 )}
                 <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">

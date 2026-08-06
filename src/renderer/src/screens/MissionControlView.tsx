@@ -12,12 +12,12 @@ import { agentSessionContextLabel } from '@/lib/agentSessionList'
 import {
   collectAttention,
   rankAttention,
-  resolveAttentionDestination,
-  type AttentionItem
+  resolveAttentionDestination
 } from '@/lib/missionControl'
 import { repoColor } from '@/lib/repoHue'
 import { activateTab, openGitPanel, openReviewTab, openTranscriptTab, useUi } from '../uiStore'
 import { AgentLogo } from '../components/AgentLogo'
+import { AttentionRow } from '../components/AttentionRow'
 import { Chip } from '../components/Chip'
 
 const GIT_REFRESH_MS = 10_000
@@ -139,34 +139,41 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
                 </li>
               )
             })}
-            {attention.map((item) => (
-              <li
-                key={item.key}
-                className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs"
-              >
-                <Chip
-                  variant={
-                    item.kind === 'conflicts' ||
-                    item.kind === 'setup-failed' ||
-                    item.kind === 'agent-failed' ||
-                    item.kind === 'status-error'
-                      ? 'danger'
-                      : item.kind === 'tests-failed' || item.kind === 'violation'
-                        ? 'pending'
-                        : 'neutral'
-                  }
-                >
-                  {item.kind.replace('-', ' ')}
-                </Chip>
-                <span className="truncate">{item.title}</span>
-                {item.detail && (
-                  <span className="truncate text-muted-foreground" title={item.detail}>
-                    {item.detail}
-                  </span>
-                )}
-                <AttentionJump item={item} state={state} />
-              </li>
-            ))}
+            {attention.map((item) => {
+              const destination = resolveAttentionDestination(item, state)
+              const tabGone =
+                destination?.tabId !== undefined &&
+                !ui.tabs.some((tab) => tab.id === destination.tabId)
+              const jump =
+                destination && !tabGone
+                  ? () =>
+                      void jumpToContext(destination.workspaceId, destination.taskId).then(() => {
+                        if (destination.gitTarget) {
+                          openGitPanel(destination.workspaceId, destination.gitTarget)
+                        } else if (destination.tabId) {
+                          activateTab(destination.tabId)
+                        } else if (destination.overview) {
+                          activateTab('overview')
+                        }
+                      })
+                  : undefined
+              return (
+                <li key={item.key}>
+                  <AttentionRow
+                    kind={item.kind}
+                    repoName={item.repoName}
+                    title={item.title}
+                    detail={item.detail}
+                    onClick={jump}
+                    trailing={
+                      tabGone ? (
+                        <span className="text-[10px] text-muted-foreground">terminal closed</span>
+                      ) : undefined
+                    }
+                  />
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
@@ -334,64 +341,6 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
         )}
       </section>
     </div>
-  )
-}
-
-/** jump action per attention kind — resolves ids from the item key */
-function AttentionJump({ item, state }: { item: AttentionItem; state: AppState }): React.JSX.Element | null {
-  const ui = useUi()
-  const destination = resolveAttentionDestination(item, state)
-
-  if (destination?.gitTarget) {
-    return (
-      <JumpButton
-        label="source control"
-        onClick={() =>
-          void jumpToContext(destination.workspaceId, destination.taskId).then(() =>
-            openGitPanel(destination.workspaceId, destination.gitTarget!)
-          )
-        }
-      />
-    )
-  }
-  if (item.kind === 'agent-failed') {
-    if (destination?.tabId && ui.tabs.some((tab) => tab.id === destination.tabId)) {
-      return (
-        <JumpButton
-          label="open terminal"
-          onClick={() =>
-            void jumpToContext(destination.workspaceId, destination.taskId).then(() =>
-              activateTab(destination.tabId!)
-            )
-          }
-        />
-      )
-    }
-    return <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">terminal closed</span>
-  }
-  if (destination?.overview) {
-    return (
-      <JumpButton
-        label={item.kind === 'setup-failed' ? 'open task' : 'go to workspace'}
-        onClick={() =>
-          void jumpToContext(destination.workspaceId, destination.taskId).then(() =>
-            activateTab('overview')
-          )
-        }
-      />
-    )
-  }
-  return null
-}
-
-function JumpButton({ label, onClick }: { label: string; onClick: () => void }): React.JSX.Element {
-  return (
-    <button
-      className="ml-auto shrink-0 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-accent"
-      onClick={onClick}
-    >
-      {label}
-    </button>
   )
 }
 

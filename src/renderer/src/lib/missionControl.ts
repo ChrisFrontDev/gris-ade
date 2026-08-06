@@ -2,24 +2,50 @@ import { agentSessionScope } from '@shared/agentScope'
 import type { AppState } from '@shared/types'
 import { plural } from './utils'
 
+export type AttentionKind =
+  | 'approval'
+  | 'status-error'
+  | 'conflicts'
+  | 'setup-failed'
+  | 'agent-failed'
+  | 'tests-failed'
+  | 'violation'
+  | 'unpushed'
+  | 'dirty'
+
 export interface AttentionItem {
   key: string
-  kind:
-    | 'approval'
-    | 'status-error'
-    | 'conflicts'
-    | 'setup-failed'
-    | 'agent-failed'
-    | 'tests-failed'
-    | 'violation'
-    | 'unpushed'
-    | 'dirty'
+  kind: AttentionKind
   workspaceName: string
   title: string
   detail?: string
+  /** set when the item belongs to one repo — drives the pod-marker dot */
+  repoName?: string
 }
 
-const KIND_PRIORITY: Record<AttentionItem['kind'], number> = {
+/** One attention language across Fleet and Harbor: same kinds, same tones. */
+export function attentionChipVariant(kind: AttentionKind): 'ok' | 'pending' | 'danger' | 'neutral' {
+  switch (kind) {
+    case 'status-error':
+    case 'conflicts':
+    case 'setup-failed':
+    case 'agent-failed':
+      return 'danger'
+    case 'approval':
+    case 'tests-failed':
+    case 'violation':
+    case 'dirty':
+      return 'pending'
+    case 'unpushed':
+      return 'neutral'
+  }
+}
+
+export function attentionKindLabel(kind: AttentionKind): string {
+  return kind.replace('-', ' ')
+}
+
+const KIND_PRIORITY: Record<AttentionKind, number> = {
   approval: 0,
   'status-error': 1,
   conflicts: 2,
@@ -50,7 +76,8 @@ export function collectAttention(state: AppState): AttentionItem[] {
             kind: 'setup-failed',
             workspaceName: workspace.name,
             title: `${task.slug} · ${repoName} worktree failed`,
-            detail: worktree.setupError
+            detail: worktree.setupError,
+            repoName
           })
         }
         const status = state.worktreeGitStatus[worktree.id]
@@ -59,21 +86,24 @@ export function collectAttention(state: AppState): AttentionItem[] {
             key: `conflict:${worktree.id}`,
             kind: 'conflicts',
             workspaceName: workspace.name,
-            title: `${task.slug} · ${repoName}: ${plural(status.conflicted.length, 'conflicted file')}`
+            title: `${task.slug} · ${repoName}: ${plural(status.conflicted.length, 'conflicted file')}`,
+            repoName
           })
         } else if (status && status.ahead > 0) {
           items.push({
             key: `unpushed:${worktree.id}`,
             kind: 'unpushed',
             workspaceName: workspace.name,
-            title: `${task.slug} · ${repoName}: ${plural(status.ahead, 'commit')} not pushed`
+            title: `${task.slug} · ${repoName}: ${plural(status.ahead, 'commit')} not pushed`,
+            repoName
           })
         } else if (status?.dirty) {
           items.push({
             key: `dirty:${worktree.id}`,
             kind: 'dirty',
             workspaceName: workspace.name,
-            title: `${task.slug} · ${repoName}: uncommitted changes`
+            title: `${task.slug} · ${repoName}: uncommitted changes`,
+            repoName
           })
         }
       }
@@ -88,7 +118,8 @@ export function collectAttention(state: AppState): AttentionItem[] {
           kind: 'status-error',
           workspaceName: workspace.name,
           title: `Primary · ${repo.name}: git status failed`,
-          detail: statusError
+          detail: statusError,
+          repoName: repo.name
         })
       }
       if (state.testStatus[repo.id] === 'failed') {
@@ -96,7 +127,8 @@ export function collectAttention(state: AppState): AttentionItem[] {
           key: `tests:${repo.id}`,
           kind: 'tests-failed',
           workspaceName: workspace.name,
-          title: `${repo.name}: tests failing`
+          title: `${repo.name}: tests failing`,
+          repoName: repo.name
         })
       }
       const status = state.gitStatus[repo.id]
@@ -105,21 +137,24 @@ export function collectAttention(state: AppState): AttentionItem[] {
           key: `conflict:${repo.id}`,
           kind: 'conflicts',
           workspaceName: workspace.name,
-          title: `Primary · ${repo.name}: ${plural(status.conflicted.length, 'conflicted file')}`
+          title: `Primary · ${repo.name}: ${plural(status.conflicted.length, 'conflicted file')}`,
+          repoName: repo.name
         })
       } else if (status && status.ahead > 0) {
         items.push({
           key: `unpushed:${repo.id}`,
           kind: 'unpushed',
           workspaceName: workspace.name,
-          title: `Primary · ${repo.name}: ${plural(status.ahead, 'commit')} not pushed`
+          title: `Primary · ${repo.name}: ${plural(status.ahead, 'commit')} not pushed`,
+          repoName: repo.name
         })
       } else if (status?.dirty) {
         items.push({
           key: `dirty:${repo.id}`,
           kind: 'dirty',
           workspaceName: workspace.name,
-          title: `Primary · ${repo.name}: uncommitted changes`
+          title: `Primary · ${repo.name}: uncommitted changes`,
+          repoName: repo.name
         })
       }
     }
@@ -135,7 +170,8 @@ export function collectAttention(state: AppState): AttentionItem[] {
         key: `agent:${session.id}`,
         kind: 'agent-failed',
         workspaceName: workspace?.name ?? '?',
-        title: `${session.agent} exited ${session.exitCode} in ${repoName}`
+        title: `${session.agent} exited ${session.exitCode} in ${repoName}`,
+        repoName: session.repoId ? repoName : undefined
       })
     }
   }

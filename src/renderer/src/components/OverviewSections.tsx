@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowRight } from 'lucide-react'
 import type { AgentSessionHistoryEntry, AppState, WorkspaceRoot } from '@shared/types'
 import { AgentLogo } from '@/components/AgentLogo'
+import { AttentionRow } from '@/components/AttentionRow'
 import { Chip } from '@/components/Chip'
 import {
   agentAttentionGroup,
@@ -44,24 +44,11 @@ function SectionShell({
   )
 }
 
-function attentionChip(item: AttentionItem): React.JSX.Element {
-  switch (item.kind) {
-    case 'status-error':
-      return <Chip variant="danger">error</Chip>
-    case 'pending-ops':
-      return <Chip variant="pending">approval</Chip>
-    case 'dirty':
-      return <Chip variant="pending">dirty</Chip>
-    case 'ahead':
-      return <Chip variant="neutral">↑ {item.ahead}</Chip>
-  }
-}
-
 function attentionText(item: AttentionItem): { name: string; detail: string; title?: string } {
   switch (item.kind) {
     case 'status-error':
       return { name: item.repoName, detail: 'git status failed', title: item.message }
-    case 'pending-ops':
+    case 'approval':
       return {
         name: `${item.count} agent remote op${item.count === 1 ? '' : 's'}`,
         detail: 'waiting on approval — review in mission control'
@@ -71,7 +58,7 @@ function attentionText(item: AttentionItem): { name: string; detail: string; tit
         name: item.repoName,
         detail: `${item.changed} changed file${item.changed === 1 ? '' : 's'}`
       }
-    case 'ahead':
+    case 'unpushed':
       return {
         name: item.repoName,
         detail: `${item.ahead} unpushed commit${item.ahead === 1 ? '' : 's'}`
@@ -95,28 +82,18 @@ export function AttentionSection({
           const text = attentionText(item)
           return (
             <li key={`${item.kind}:${i}`}>
-              <button
-                className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent"
-                title={text.title}
+              <AttentionRow
+                kind={item.kind}
+                repoName={'repoName' in item ? item.repoName : undefined}
+                title={text.name}
+                detail={text.detail}
+                tooltip={text.title}
                 onClick={() =>
-                  item.kind === 'pending-ops'
+                  item.kind === 'approval'
                     ? openMissionControl()
                     : openGitPanel(workspace.id, { repoId: item.repoId })
                 }
-              >
-                {'repoName' in item && (
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ background: repoColor(item.repoName) }}
-                  />
-                )}
-                <span className="font-medium">{text.name}</span>
-                <span className="truncate text-muted-foreground">{text.detail}</span>
-                <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {attentionChip(item)}
-                  <ArrowRight size={11} className="text-muted-foreground" />
-                </span>
-              </button>
+              />
             </li>
           )
         })}
