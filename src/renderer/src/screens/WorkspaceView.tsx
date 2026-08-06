@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { AppState, CommandTarget, WorkspaceRoot } from '@shared/types'
 import { CommandOutputGroups } from '@/components/CommandOutputGroups'
 import { DuplicateResolver } from '@/components/DuplicateResolver'
+import { AttentionSection, ActivitySection, SessionsSection } from '@/components/OverviewSections'
 import { RepoTable } from '@/components/RepoTable'
 import { TaskPanel } from '@/components/TaskPanel'
 
@@ -118,8 +119,11 @@ export function WorkspaceView({
       <DuplicateResolver workspace={workspace} />
       <RepoTable workspace={workspace} state={state} />
       <TaskPanel workspace={workspace} />
+      <AttentionSection workspace={workspace} state={state} />
       {workspace.repos.length > 0 && <CommandBar workspace={workspace} />}
       <CommandOutputGroups workspace={workspace} state={state} />
+      <ActivitySection workspace={workspace} state={state} />
+      <SessionsSection workspace={workspace} state={state} />
     </div>
   )
 }

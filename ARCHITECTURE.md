@@ -56,7 +56,7 @@ Key UI areas are:
 - `components/TranscriptTab.tsx`: provider-native read-only conversation with a separately labeled, explicit raw terminal replay.
 - `screens/ReviewView.tsx`: context and launch-checkpoint diffs grouped by repository.
 - `screens/FinishTaskView.tsx`: multi-repository verification, delivery handoff, containment confirmation, and cleanup entry.
-- `screens/WorkspaceView.tsx`: workspace startup-context preference, repository table, active tasks, and scoped commands.
+- `screens/WorkspaceView.tsx`: workspace startup-context preference, repository table, active tasks, scoped commands, and the lower-half signal sections — a hide-when-empty Needs attention section (status errors, pending approvals, dirty/ahead checkouts), Recent activity (command/test outcomes), and Recent agent sessions, all derived from live `AppState` and routing to the git panel, mission control, or Agents panel.
 - `screens/MissionControlView.tsx`: cross-workspace attention and agent status.
 
 ### Shared contracts and policy
