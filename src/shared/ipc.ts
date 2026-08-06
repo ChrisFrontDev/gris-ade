@@ -24,6 +24,7 @@ import type {
   TaskFinishPlan,
   SyncResult
 } from './types'
+import type { AgentCli } from './agentCatalog'
 
 /**
  * The typed IPC contract between renderer and main.
@@ -148,7 +149,7 @@ export interface Actions {
       workspaceId: string
       scope: AgentScope
       repoId?: string
-      agent: 'claude' | 'codex'
+      agent: AgentCli
       /** Provider-native conversation to resume inside the same working scope. */
       resumeSessionId?: string
     }

@@ -179,10 +179,38 @@ describe('spawnAgent', () => {
     ])
   })
 
+  it('spawns Kimi in autonomous mode through the same scoped PTY path', async () => {
+    const ws = makeWorkspace()
+    const result = await spawnAgent(ws, TASK_SCOPE, 'r1', 'kimi')
+
+    expect(result).toMatchObject({
+      cwd: '/ws/worktrees/add-sso/svc-api',
+      label: 'kimi · svc-api'
+    })
+    expect(createPty).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        cwd: '/ws/worktrees/add-sso/svc-api',
+        shell: 'kimi',
+        args: ['--auto'],
+        env: {
+          PATH: '/shimmed',
+          GRIS_ADE_AGENT_ACTIVITY_FILE: '/tmp/activity.jsonl'
+        }
+      })
+    )
+    expect(getState().agentSessions.at(-1)).toMatchObject({
+      agent: 'kimi',
+      scope: TASK_SCOPE,
+      activity: 'needs-input',
+      status: 'running'
+    })
+  })
+
   it('resumes provider-native conversations with safe provider-specific arguments', async () => {
     const ws = makeWorkspace()
     const claudeId = '11111111-1111-4111-8111-111111111111'
     const codexId = '22222222-2222-4222-8222-222222222222'
+    const kimiId = '33333333-3333-4333-8333-333333333333'
 
     await spawnAgent(ws, TASK_SCOPE, 'r1', 'claude', claudeId)
     expect(createPty).toHaveBeenLastCalledWith(
@@ -212,12 +240,26 @@ describe('spawnAgent', () => {
       })
     )
     expect(getState().agentSessions.at(-1)?.providerSessionId).toBe(codexId)
+
+    await spawnAgent(ws, TASK_SCOPE, 'r1', 'kimi', kimiId)
+    expect(createPty).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: ['--auto', '--session', kimiId] })
+    )
+    expect(getState().agentSessions.at(-1)?.providerSessionId).toBe(kimiId)
   })
 
   it('refuses unsafe provider session ids before creating a PTY', async () => {
     await expect(
       spawnAgent(makeWorkspace(), TASK_SCOPE, 'r1', 'codex', '../another-session')
     ).rejects.toThrow(/invalid provider session id/i)
+    expect(createPty).not.toHaveBeenCalled()
+  })
+
+  it('refuses agent names outside the managed catalog before privileged work', async () => {
+    await expect(
+      spawnAgent(makeWorkspace(), TASK_SCOPE, 'r1', 'shell' as never)
+    ).rejects.toThrow(/unsupported agent/i)
+    expect(captureAgentCheckpoint).not.toHaveBeenCalled()
     expect(createPty).not.toHaveBeenCalled()
   })
 

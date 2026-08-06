@@ -116,7 +116,7 @@ Workspace, repository, detected-project, and worktree roots are never copy/renam
 1. Right-clicking a visible tab activates it and opens `TabContextMenu` at the pointer, clipped to the viewport.
 2. `tabIdsForCloseAction` resolves Close, Close Others, Close to the Right, Close Saved, Close All Except Agents, or Close All against that pane's visible strip.
 3. Bulk actions always exclude dirty editor tabs. Close Saved affects saved editor tabs only; Close All also includes read-only views, browsers, and ordinary terminals.
-4. Close All Except Agents additionally excludes terminal tabs whose explicit `agent` metadata identifies Claude or Codex, whether the PTY is running or exited.
+4. Close All Except Agents additionally excludes terminal tabs whose explicit `agent` metadata identifies any managed catalog agent (Claude, Codex, or Kimi), whether the PTY is running or exited.
 5. Closing one dirty editor requires an explicit “Close without Saving” confirmation. The tab close button and `Cmd+W` use the shared discard dialog; the context menu confirms inline.
 6. `closeTabs` disposes every selected terminal PTY, removes all selected tabs in one UI-state transaction, selects fallbacks within their original groups, and prunes empty panes.
 
@@ -146,7 +146,7 @@ This path deliberately bypasses Electron's default window-close accelerator. The
 ## Agent launch and remote-operation approval
 
 ```text
-Sidebar, Agents panel, or command-launcher Claude/Codex action
+Sidebar, Agents panel, task/worktree row, or command-launcher catalog action
   → task:setActive when entering a task context
   → agent:spawn(workspaceId, AgentScope, optional repoId)
   → resolve the Primary workspace/repository checkout or task effective root/worktree
@@ -181,7 +181,7 @@ PTY exit
   → process exited + activity finished
 ```
 
-Claude loads these hooks from a Gris-owned session plugin passed with `--plugin-dir`; Codex receives additive per-invocation hook config. Neither path modifies user or repository provider configuration. Hooks call `gris-agent-status`, which accepts only the three activity values and appends a timestamped JSONL event to the session's private event file. Main watches that file, ignores malformed, delayed, and post-exit events, then broadcasts the updated `AppState`. If hooks are disabled by provider or enterprise policy, terminal input still moves the session to `working`; Gris conservatively leaves it there until another authoritative event or process exit rather than interpreting silence.
+Claude loads these hooks from a Gris-owned session plugin passed with `--plugin-dir`; Codex receives additive per-invocation hook config. Neither path modifies user or repository provider configuration. Hooks call `gris-agent-status`, which accepts only the three activity values and appends a timestamped JSONL event to the session's private event file. Main watches that file, ignores malformed, delayed, and post-exit events, then broadcasts the updated `AppState`. Kimi launches with `--auto` through the same scoped PTY and audited PATH, but currently has no provider lifecycle hook. If hooks are unavailable, terminal input still moves the session to `working`; Gris conservatively leaves it there until another authoritative event or process exit rather than interpreting silence.
 
 Claude launches also persist the resolved launch CWD. On history refresh or exit, main attempts provider-native enrichment:
 
@@ -206,7 +206,7 @@ Gris Codex session + launch CWD/time + raw PTY tail
   → expose/persist provider ID, title, message count, latest assistant preview
 ```
 
-Codex `response_item`, reasoning, token, tool, and TUI redraw records never become chat messages. SQLite remains provider-owned and read-only; Gris stores only the resolved presentation metadata in its append-only session history on exit.
+Codex `response_item`, reasoning, token, tool, and TUI redraw records never become chat messages. SQLite remains provider-owned and read-only; Gris stores only the resolved presentation metadata in its append-only session history on exit. Kimi sessions retain raw terminal history and can accept a validated known session ID through `--session`; Gris does not manufacture structured Kimi chat messages or guess a provider ID from terminal output.
 
 The Agents right-sidebar mode loads durable history through `agent:sessionHistory` and merges it with `AppState.agentSessions`. Claude and Codex structured metadata win over terminal heuristics; raw ANSI preview, output-line count, and byte size remain fallbacks. With a task selected the renderer filters to that task; in Primary it includes every session in the active workspace. Live records determine process/activity state, durable records determine transcript availability and presentation metadata, and sessions sort by attention (`needs-input`, `working`, `recent`) before recency. While any scoped session process is running, the panel silently refreshes provider metadata every five seconds so a newly generated title/message appears without reopening the panel.
 

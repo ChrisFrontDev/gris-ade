@@ -9,6 +9,7 @@ import {
   RefreshCw,
   SquareTerminal
 } from 'lucide-react'
+import { AGENT_CLIS, type AgentCli } from '@shared/agentCatalog'
 import type {
   AgentScope,
   AgentSessionHistoryEntry,
@@ -375,7 +376,7 @@ export function AgentPanel({
     }
   }
 
-  async function spawnInCurrentContext(agent: 'claude' | 'codex'): Promise<void> {
+  async function spawnInCurrentContext(agent: AgentCli): Promise<void> {
     setActionError(null)
     const scope: AgentScope = task
       ? { kind: 'task', taskId: task.id }
@@ -448,7 +449,7 @@ export function AgentPanel({
             </select>
           )}
           <span className="ml-auto" />
-          {(['claude', 'codex'] as const).map((agent) => (
+          {AGENT_CLIS.map((agent) => (
             <button
               key={agent}
               className="inline-flex items-center gap-1 rounded border border-white/[0.08] px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground outline-none hover:bg-white/[0.05] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
@@ -494,7 +495,7 @@ export function AgentPanel({
               {task ? 'No agents have run for this task.' : 'No agents have run in this workspace.'}
             </p>
             <p className="mt-1 text-[10px] text-muted-foreground/60">
-              Launch Claude or Codex here, from the sidebar, or from the command launcher.
+              Launch Claude, Codex, or Kimi here, from the sidebar, or from the command launcher.
             </p>
           </div>
         ) : (

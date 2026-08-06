@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { AgentCli } from '@shared/agentCatalog'
 import { isDirtyEditorTab } from './lib/tabInteractions'
 import { pathIsWithin, remapRenamedPath } from './lib/fileExplorer'
 import { insertGridSibling, type GridNode } from './lib/gridModel'
@@ -64,8 +65,8 @@ export type Tab =
       ptyId: string
       cwd: string
       repoName?: string
-      /** Present only for PTYs launched as managed Claude/Codex agents. */
-      agent?: 'claude' | 'codex'
+      /** Present only for PTYs launched as managed agents. */
+      agent?: AgentCli
       workspaceId: string
       taskId?: string
     }
@@ -754,7 +755,7 @@ export function openTerminalTab(
     label: string
     cwd: string
     repoName?: string
-    agent?: 'claude' | 'codex'
+    agent?: AgentCli
   },
   taskId?: string
 ): void {

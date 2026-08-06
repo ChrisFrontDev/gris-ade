@@ -1,4 +1,5 @@
 import type { AgentScope, WorkspaceRoot } from '@shared/types'
+import { isAgentCli, type AgentCli } from '@shared/agentCatalog'
 import { createPty } from '../terminal/pty'
 import { ensureShims, shimEnv } from '../terminal/shim'
 import { appendTranscriptChunk, recordSessionExit, recordSessionStart } from './history'
@@ -7,7 +8,6 @@ import { codexActivityArgs, ensureClaudeActivityPlugin } from './hooks'
 import { markAgentActivity, markAgentExited, registerAgentSession } from './sessions'
 import { captureAgentCheckpoint, persistAgentCheckpoint } from './checkpoint'
 
-export type AgentCli = 'claude' | 'codex'
 const PROVIDER_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{7,127}$/i
 
 /**
@@ -28,8 +28,15 @@ async function agentArgs(agent: AgentCli, resumeSessionId?: string): Promise<str
     ]
     return resumeSessionId ? [...args, '--resume', resumeSessionId] : args
   }
-  const args = ['--dangerously-bypass-approvals-and-sandbox', ...codexActivityArgs()]
-  return resumeSessionId ? [...args, 'resume', resumeSessionId] : args
+  if (agent === 'codex') {
+    const args = ['--dangerously-bypass-approvals-and-sandbox', ...codexActivityArgs()]
+    return resumeSessionId ? [...args, 'resume', resumeSessionId] : args
+  }
+  if (agent === 'kimi') {
+    const args = ['--auto']
+    return resumeSessionId ? [...args, '--session', resumeSessionId] : args
+  }
+  throw new Error(`Unsupported agent: ${String(agent)}`)
 }
 
 /**
@@ -44,6 +51,7 @@ export async function spawnAgent(
   agent: AgentCli,
   resumeSessionId?: string
 ): Promise<{ id: string; cwd: string; label: string }> {
+  if (!isAgentCli(agent)) throw new Error(`Unsupported agent: ${String(agent)}`)
   if (resumeSessionId && !PROVIDER_SESSION_ID_RE.test(resumeSessionId)) {
     throw new Error('Invalid provider session id')
   }

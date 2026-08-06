@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { AGENT_CLIS, agentLaunchDescription } from '@shared/agentCatalog'
 import type { PendingRemoteOp, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { useAppState } from '../store'
@@ -287,15 +288,11 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
                     {worktree.origin}
                   </Chip>
                   {worktree.setupState === 'ready' &&
-                    (['claude', 'codex'] as const).map((agent) => (
+                    AGENT_CLIS.map((agent) => (
                       <button
                         key={agent}
                         className="shrink-0 rounded border border-border px-1.5 py-0.5 hover:bg-accent"
-                        title={
-                          agent === 'claude'
-                            ? 'Start claude in this worktree — permissions bypassed by default; the audited git shim and cwd scoping are the guardrails'
-                            : 'Start codex in this worktree — relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim'
-                        }
+                        title={`Start ${agent} in this worktree — ${agentLaunchDescription(agent)}`}
                         onClick={() => {
                           void window.gris.invoke('task:setActive', {
                             workspaceId: workspace.id,

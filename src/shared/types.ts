@@ -4,6 +4,8 @@
  * structured-clone-safe (no classes, functions, or Dates — ISO strings only).
  */
 
+import type { AgentCli } from './agentCatalog'
+
 export type RepoRole =
   | 'root'
   | 'frontend'
@@ -289,7 +291,7 @@ export interface AgentSessionRecord {
   /** absent = the agent was launched at the context root, not in one repo */
   repoId?: string
   worktreeId?: string
-  agent: 'claude' | 'codex'
+  agent: AgentCli
   /** Present for launches made after agent-specific review was introduced. */
   launchCheckpoint?: AgentLaunchCheckpoint
   /** Native provider session identity when this launch resumes a known conversation. */

@@ -9,6 +9,11 @@ import {
   Settings2,
   SquareKanban
 } from 'lucide-react'
+import {
+  AGENT_CLIS,
+  agentLaunchDescription,
+  type AgentCli
+} from '@shared/agentCatalog'
 import type { AgentScope, AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { cn } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
@@ -278,7 +283,7 @@ function WorkspaceSection({
     // repoId omitted = launch at the selected context root
     repoId: string | undefined,
     repoName: string | undefined,
-    agent: 'claude' | 'codex'
+    agent: AgentCli
   ): Promise<void> {
     const taskId = scope.kind === 'task' ? scope.taskId : undefined
     await window.gris.invoke('task:setActive', { workspaceId: workspace.id, taskId })
@@ -401,7 +406,7 @@ function PrimaryGroup({
     scope: AgentScope,
     repoId: string | undefined,
     repoName: string | undefined,
-    agent: 'claude' | 'codex'
+    agent: AgentCli
   ) => Promise<void>
 }): React.JSX.Element {
   const [showDetected, setShowDetected] = useState(false)
@@ -450,7 +455,7 @@ function PrimaryGroup({
           </span>
         )}
         <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
-          {(['claude', 'codex'] as const).map((agent) => (
+          {AGENT_CLIS.map((agent) => (
             <button
               key={agent}
               className="rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -511,7 +516,7 @@ function PrimaryGroup({
                   />
                 )}
                 <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
-                  {(['claude', 'codex'] as const).map((agent) => (
+                  {AGENT_CLIS.map((agent) => (
                     <button
                       key={agent}
                       className="rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -645,7 +650,7 @@ function TaskNode({
     scope: AgentScope,
     repoId: string | undefined,
     repoName: string | undefined,
-    agent: 'claude' | 'codex'
+    agent: AgentCli
   ) => Promise<void>
 }): React.JSX.Element {
   const anyFailed = task.worktrees.some((wt) => wt.setupState === 'failed')
@@ -690,16 +695,11 @@ function TaskNode({
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
           {anyReady &&
-            (['claude', 'codex'] as const).map((agent) => (
+            AGENT_CLIS.map((agent) => (
               <button
                 key={agent}
                 className="rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
-                title={
-                  (agent === 'claude'
-                    ? 'Start claude at the task root — multi-repo scope, permissions bypassed by default; the audited git shim and cwd scoping are the guardrails'
-                    : 'Start codex at the task root — relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim') +
-                  `\n${task.effectiveRootPath}`
-                }
+                title={`Start ${agent} at the task root — multi-repo scope, ${agentLaunchDescription(agent)}\n${task.effectiveRootPath}`}
                 onClick={(e) => {
                   e.stopPropagation()
                   void onSpawnAgent({ kind: 'task', taskId: task.id }, undefined, undefined, agent)
@@ -780,15 +780,11 @@ function TaskNode({
                 )}
                 <span className="ml-auto flex shrink-0 items-center gap-1">
                   {ready &&
-                    (['claude', 'codex'] as const).map((agent) => (
+                    AGENT_CLIS.map((agent) => (
                       <button
                         key={agent}
                         className="hidden rounded border border-border px-1 py-px font-mono text-[9px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover/wt:inline"
-                        title={
-                          agent === 'claude'
-                            ? 'Start claude in this worktree — permissions bypassed by default; the audited git shim and cwd scoping are the guardrails'
-                            : 'Start codex in this worktree — relies on cwd scoping, your own AGENTS.md (if any) and the audited git shim'
-                        }
+                        title={`Start ${agent} in this worktree — ${agentLaunchDescription(agent)}`}
                         onClick={(e) => {
                           e.stopPropagation()
                             void onSpawnAgent(

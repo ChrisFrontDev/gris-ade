@@ -30,6 +30,13 @@ const agent: Tab = {
   label: 'claude',
   agent: 'claude'
 }
+const kimiAgent: Tab = {
+  ...terminal,
+  id: 'kimi-agent',
+  ptyId: 'pty-kimi',
+  label: 'kimi',
+  agent: 'kimi'
+}
 
 describe('tab context close actions', () => {
   const tabs = [overview, saved, dirty, terminal, agent]
@@ -54,6 +61,7 @@ describe('tab context close actions', () => {
       'terminal'
     ])
     expect(isAgentTab(agent)).toBe(true)
+    expect(isAgentTab(kimiAgent)).toBe(true)
     expect(isAgentTab(terminal)).toBe(false)
   })
 

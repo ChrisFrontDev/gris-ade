@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Globe, SquareTerminal } from 'lucide-react'
+import { AGENT_CLIS, agentDisplayName, type AgentCli } from '@shared/agentCatalog'
 import type { WorkspaceRoot } from '@shared/types'
 import { repoColor } from '@/lib/repoHue'
 import { useAppState } from '../store'
@@ -78,7 +79,7 @@ export function CommandMenu({
     onClose()
   }
 
-  async function spawnAgent(agent: 'claude' | 'codex', repoId?: string): Promise<void> {
+  async function spawnAgent(agent: AgentCli, repoId?: string): Promise<void> {
     const repo = repoId ? workspace.repos.find((candidate) => candidate.id === repoId) : undefined
     const session = await window.gris.invoke('agent:spawn', {
       workspaceId: workspace.id,
@@ -193,14 +194,14 @@ export function CommandMenu({
 
               {(agentTargets.length > 0 || !activeTask) && <p className={section}>Agents</p>}
               {(agentTargets.length > 0 || !activeTask) &&
-                (['claude', 'codex'] as const).map((agent) => (
+                AGENT_CLIS.map((agent) => (
                   <button
                     key={`${agent}:root`}
                     className={item}
                     onClick={() => void spawnAgent(agent)}
                   >
                     <AgentLogo agent={agent} />
-                    {agent === 'claude' ? 'Claude' : 'Codex'}
+                    {agentDisplayName(agent)}
                     <span className="truncate font-mono text-[11px] text-muted-foreground">
                       {activeTask ? `${activeTask.slug} · root` : 'Primary · workspace root'}
                     </span>
@@ -208,14 +209,14 @@ export function CommandMenu({
                 ))}
               {agentTargets.flatMap((target) => {
                 const repo = workspace.repos.find((candidate) => candidate.id === target.repoId)
-                return (['claude', 'codex'] as const).map((agent) => (
+                return AGENT_CLIS.map((agent) => (
                   <button
                     key={`${agent}:${target.repoId}`}
                     className={item}
                     onClick={() => void spawnAgent(agent, target.repoId)}
                   >
                     <AgentLogo agent={agent} />
-                    {agent === 'claude' ? 'Claude' : 'Codex'}
+                    {agentDisplayName(agent)}
                     <span className="truncate font-mono text-[11px] text-muted-foreground">
                       {activeTask ? `${repo?.name} · ${target.branch}` : `Primary · ${repo?.name}`}
                     </span>
