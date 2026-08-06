@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-08-06T21:20:00.000Z",
+  "title": "Design System: Gris ADE",
+  "extensions": {
+    "colorMeta": {
+      "abyssal": { "role": "neutral", "displayName": "Abyssal", "canonical": "oklch(0.165 0.012 265)", "tonalRamp": ["oklch(0.15 0.012 265)", "oklch(0.20 0.012 265)", "oklch(0.26 0.012 265)", "oklch(0.33 0.012 265)", "oklch(0.42 0.012 265)", "oklch(0.55 0.012 265)", "oklch(0.72 0.012 265)", "oklch(0.90 0.012 265)"] },
+      "deep-slate": { "role": "neutral", "displayName": "Deep Slate", "canonical": "oklch(0.205 0.013 265)", "tonalRamp": ["oklch(0.15 0.013 265)", "oklch(0.20 0.013 265)", "oklch(0.26 0.013 265)", "oklch(0.33 0.013 265)", "oklch(0.42 0.013 265)", "oklch(0.55 0.013 265)", "oklch(0.72 0.013 265)", "oklch(0.90 0.013 265)"] },
+      "tide-shelf": { "role": "neutral", "displayName": "Tide Shelf", "canonical": "oklch(0.24 0.014 265)", "tonalRamp": ["oklch(0.15 0.014 265)", "oklch(0.20 0.014 265)", "oklch(0.26 0.014 265)", "oklch(0.33 0.014 265)", "oklch(0.42 0.014 265)", "oklch(0.55 0.014 265)", "oklch(0.72 0.014 265)", "oklch(0.90 0.014 265)"] },
+      "foam": { "role": "neutral", "displayName": "Foam", "canonical": "oklch(0.93 0.006 260)", "tonalRamp": ["oklch(0.15 0.006 260)", "oklch(0.20 0.006 260)", "oklch(0.26 0.006 260)", "oklch(0.33 0.006 260)", "oklch(0.42 0.006 260)", "oklch(0.55 0.006 260)", "oklch(0.72 0.006 260)", "oklch(0.93 0.006 260)"] },
+      "sonar-gray": { "role": "neutral", "displayName": "Sonar Gray", "canonical": "oklch(0.6 0.016 260)", "tonalRamp": ["oklch(0.15 0.016 260)", "oklch(0.22 0.016 260)", "oklch(0.30 0.016 260)", "oklch(0.38 0.016 260)", "oklch(0.47 0.016 260)", "oklch(0.60 0.016 260)", "oklch(0.75 0.016 260)", "oklch(0.92 0.016 260)"] },
+      "glacier": { "role": "primary", "displayName": "Glacier", "canonical": "oklch(0.78 0.075 255)", "tonalRamp": ["oklch(0.15 0.075 255)", "oklch(0.24 0.075 255)", "oklch(0.33 0.075 255)", "oklch(0.43 0.075 255)", "oklch(0.53 0.075 255)", "oklch(0.65 0.075 255)", "oklch(0.78 0.075 255)", "oklch(0.93 0.075 255)"] },
+      "signal-red": { "role": "tertiary", "displayName": "Signal Red", "canonical": "oklch(0.66 0.18 25)", "tonalRamp": ["oklch(0.15 0.18 25)", "oklch(0.22 0.18 25)", "oklch(0.30 0.18 25)", "oklch(0.38 0.18 25)", "oklch(0.47 0.18 25)", "oklch(0.56 0.18 25)", "oklch(0.66 0.18 25)", "oklch(0.90 0.18 25)"] },
+      "buoy-green": { "role": "tertiary", "displayName": "Buoy Green", "canonical": "oklch(0.765 0.177 163)", "tonalRamp": ["oklch(0.15 0.177 163)", "oklch(0.22 0.177 163)", "oklch(0.30 0.177 163)", "oklch(0.39 0.177 163)", "oklch(0.49 0.177 163)", "oklch(0.62 0.177 163)", "oklch(0.765 0.177 163)", "oklch(0.93 0.177 163)"] },
+      "beacon-amber": { "role": "tertiary", "displayName": "Beacon Amber", "canonical": "oklch(0.828 0.189 84)", "tonalRamp": ["oklch(0.15 0.189 84)", "oklch(0.22 0.189 84)", "oklch(0.30 0.189 84)", "oklch(0.40 0.189 84)", "oklch(0.51 0.189 84)", "oklch(0.65 0.189 84)", "oklch(0.828 0.189 84)", "oklch(0.95 0.189 84)"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Dialog titles only — nothing else earns 16px." },
+      "headline": { "displayName": "Headline", "purpose": "Screen header bars (Mission control, Review)." },
+      "body": { "displayName": "Body", "purpose": "The shell default: buttons, rows, menus, prose." },
+      "meta": { "displayName": "Meta", "purpose": "Dense chrome rows: menu items, sync buttons, badges, file rows. Mono." },
+      "microhead": { "displayName": "Microhead", "purpose": "Table and section headers, secondary buttons. Sans, often uppercase." },
+      "label": { "displayName": "Label", "purpose": "Sidebar meta, keyboard hints, compact badges. Mono." },
+      "chip": { "displayName": "Chip", "purpose": "The status-chip text, 9px uppercase." }
+    },
+    "shadows": [
+      { "name": "menu-float", "value": "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)", "purpose": "Context menus, popovers, pickers floating above the shell." },
+      { "name": "dialog-float", "value": "0 25px 50px -12px rgb(0 0 0 / 0.25)", "purpose": "Modal dialogs and lightboxes over a bg-black/60 backdrop. Heaviest elevation allowed." }
+    ],
+    "motion": [
+      { "name": "transition-default", "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Tailwind default for hover/color and chevron-rotation transitions; no bespoke easings exist." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single accented action on a screen — Glacier fill, no shadow, opacity-only hover.",
+      "html": "<button class=\"ds-btn-primary\">Create worktrees</button>",
+      "css": ".ds-btn-primary { background: var(--color-primary); color: var(--color-primary-foreground); border: none; border-radius: var(--radius-md); padding: 6px 16px; font: 500 13px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: opacity 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-primary:hover { opacity: 0.9; } .ds-btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "The default button: hairline-bordered, Hover Wash on hover. Primary is the exception.",
+      "html": "<button class=\"ds-btn-ghost\">Refresh</button>",
+      "css": ".ds-btn-ghost { background: transparent; color: var(--color-foreground); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 4px 12px; font: 400 13px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: background 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-ghost:hover { background: var(--color-accent); } .ds-btn-ghost:disabled { opacity: 0.4; cursor: not-allowed; }"
+    },
+    {
+      "name": "Destructive Menu Row",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Destructive actions: text that turns Signal Red on hover, last after a separator, always confirmed.",
+      "html": "<div class=\"ds-menu\"><div class=\"ds-menu-sep\"></div><button class=\"ds-menu-danger\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 6h18\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/></svg>Remove workspace…</button></div>",
+      "css": ".ds-menu { background: var(--color-panel); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 4px; width: 224px; box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); } .ds-menu-sep { margin: 4px 0; border-top: 1px solid var(--color-border); } .ds-menu-danger { display: flex; width: 100%; align-items: center; gap: 8px; border: none; background: transparent; border-radius: 4px; padding: 4px 8px; font: 400 11px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--color-destructive); text-align: left; cursor: pointer; } .ds-menu-danger:hover { background: oklch(0.66 0.18 25 / 15%); }"
+    },
+    {
+      "name": "Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Transparent field, 12% stroke that brightens to Glacier on focus; mono when content is machine truth.",
+      "html": "<input class=\"ds-input\" placeholder=\"run a command… (e.g. docker compose ps)\" />",
+      "css": ".ds-input { background: transparent; color: var(--color-foreground); border: 1px solid var(--color-input); border-radius: var(--radius-md); padding: 6px 8px; font: 400 13px/1.5 ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace; outline: none; transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-input::placeholder { color: var(--color-muted-foreground); } .ds-input:focus { border-color: var(--color-ring); } .ds-input:disabled { opacity: 0.4; }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "refersTo": "chip-ok",
+      "description": "The one status primitive: 9px uppercase on a 15% tonal wash. Descriptive, never clickable.",
+      "html": "<span class=\"ds-chip ds-chip-ok\">clean</span> <span class=\"ds-chip ds-chip-pending\">dirty</span> <span class=\"ds-chip ds-chip-danger\">error</span> <span class=\"ds-chip ds-chip-neutral\">not run</span>",
+      "css": ".ds-chip { display: inline-block; flex-shrink: 0; border-radius: 4px; padding: 2px 6px; font: 500 9px/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.05em; text-transform: uppercase; } .ds-chip-ok { background: oklch(0.696 0.17 162 / 15%); color: oklch(0.765 0.177 163); } .ds-chip-pending { background: oklch(0.769 0.188 70 / 15%); color: oklch(0.828 0.189 84); } .ds-chip-danger { background: var(--color-destructive); background: oklch(0.66 0.18 25 / 15%); color: var(--color-destructive); } .ds-chip-neutral { background: var(--color-accent); color: var(--color-muted-foreground); }"
+    },
+    {
+      "name": "Card Surface",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Resting container: Deep Slate on Abyssal, hairline border, no shadow ever.",
+      "html": "<div class=\"ds-card\"><p class=\"ds-card-title\">Startup context</p><p class=\"ds-card-meta\">Choose this workspace's checkout when Gris starts. Toggle Primary and the last task with ⌘⇧P.</p></div>",
+      "css": ".ds-card { background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 12px; } .ds-card-title { margin: 0 0 4px; font: 500 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--color-foreground); } .ds-card-meta { margin: 0; font: 400 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--color-muted-foreground); }"
+    },
+    {
+      "name": "Dialog Surface",
+      "kind": "custom",
+      "refersTo": "dialog-surface",
+      "description": "Modal: 12px radius + shadow-2xl over a 60% black backdrop — the system's heaviest elevation.",
+      "html": "<div class=\"ds-backdrop\"><div class=\"ds-dialog\"><h2 class=\"ds-dialog-title\">New task</h2><p class=\"ds-dialog-meta\">Pick repos in scope, then create linked worktrees.</p><div class=\"ds-dialog-actions\"><button class=\"ds-dialog-cancel\">Cancel</button><button class=\"ds-dialog-primary\">Create worktrees</button></div></div></div>",
+      "css": ".ds-backdrop { background: rgb(0 0 0 / 0.6); padding: 24px; } .ds-dialog { background: var(--color-card); border: 1px solid var(--color-border); border-radius: 12px; padding: 20px; box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25); max-width: 480px; } .ds-dialog-title { margin: 0 0 8px; font: 600 16px/1.25 ui-sans-serif, system-ui, sans-serif; color: var(--color-foreground); } .ds-dialog-meta { margin: 0 0 16px; font: 400 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--color-muted-foreground); } .ds-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; } .ds-dialog-cancel { background: transparent; color: var(--color-foreground); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 6px 12px; font: 400 13px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; } .ds-dialog-cancel:hover { background: var(--color-accent); } .ds-dialog-primary { background: var(--color-primary); color: var(--color-primary-foreground); border: none; border-radius: var(--radius-md); padding: 6px 16px; font: 500 13px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer; } .ds-dialog-primary:hover { opacity: 0.9; }"
+    },
+    {
+      "name": "Pod Marker (Repo Identity)",
+      "kind": "custom",
+      "refersTo": "card-surface",
+      "description": "Signature: deterministic per-repo hue dot threading identity through sidebar, tabs, tables, file tree.",
+      "html": "<span class=\"ds-pod\"><span class=\"ds-pod-dot\"></span><span class=\"ds-pod-name\">audit-stream-2</span><span class=\"ds-pod-meta\">main</span></span>",
+      "css": ".ds-pod { display: inline-flex; align-items: center; gap: 8px; } .ds-pod-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 9999px; background: oklch(0.75 0.14 210); } .ds-pod-name { font: 500 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--color-foreground); } .ds-pod-meta { font: 400 10px/1.5 ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace; color: var(--color-muted-foreground); }"
+    },
+    {
+      "name": "Data Table Header",
+      "kind": "custom",
+      "refersTo": "card-surface",
+      "description": "Signature table chrome: uppercase 10px Sonar Gray on a Tide Shelf strip, hairline row rules, mono machine columns.",
+      "html": "<table class=\"ds-table\"><thead><tr><th>Repo</th><th>Branch</th><th>Status</th></tr></thead><tbody><tr><td class=\"ds-cell-name\">yolo-mlx</td><td class=\"ds-cell-mono\">main</td><td><span class=\"ds-table-chip\">dirty</span></td></tr></tbody></table>",
+      "css": ".ds-table { width: 100%; border-collapse: collapse; font: 400 13px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--color-foreground); } .ds-table th { background: oklch(0.24 0.014 265 / 50%); border-bottom: 1px solid var(--color-border); padding: 8px 10px; text-align: left; font: 500 10px/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.05em; text-transform: uppercase; color: var(--color-muted-foreground); } .ds-table td { border-bottom: 1px solid var(--color-border); padding: 8px 10px; } .ds-cell-name { font-weight: 500; } .ds-cell-mono { font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace; font-size: 12px; } .ds-table-chip { display: inline-block; border-radius: 4px; padding: 2px 6px; background: oklch(0.769 0.188 70 / 15%); color: oklch(0.828 0.189 84); font: 500 9px/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.05em; text-transform: uppercase; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Tide Chart",
+    "overview": "Gris ADE is a navigator's instrument, not a dashboard. Like a tide chart, it makes invisible forces — repo boundaries, branch states, agent activity, cleanup risk — legible at a glance, in cold exact ink, without decoration. The whole shell is a single committed near-black theme with a cold blue cast: calm water, not a carnival. Information density is high and the chrome is quiet; every pixel either navigates or gets out of the way.\n\nThe aesthetic philosophy is dense but never loud. The base type size is small (13px), the chrome labels are smaller still (9–11px, often mono), and hierarchy comes from weight, spacing, and tonal steps rather than from size theatrics. Color is rationed: the ice-blue accent speaks only for primary actions and focus, status arrives as small tonal chips, and the one expressive color system — per-repo identity hues — exists because repo boundaries are the product.\n\nConfirmed anti-references: candy-rounded SaaS, playful gradients, decorative illustration, marketing-style hero type, and any light theme (there is one committed dark theme, not a theme system).",
+    "keyCharacteristics": [
+      "Near-black cold-blue shell (OKLCH hue 265) with a faint radial glow bleeding from the top edge — depth without decoration",
+      "Hairline borders (7% white) instead of shadows or dead space between regions",
+      "Mono-first chrome: paths, refs, SHAs, branches, commands, and compact labels are monospace",
+      "One chip primitive for all status (ok / pending / danger / neutral), 15% tonal wash over the shell",
+      "Per-repo \"pod marker\" hue dots threading identity through sidebar, tabs, tables, and file tree",
+      "Flat at rest: shadows exist only on floating UI (menus, dialogs, lightboxes)"
+    ],
+    "rules": [
+      { "name": "The One Glacier Rule", "body": "The ice-blue accent is reserved for primary actions, focus rings, and links. It never decorates, never appears in large fills beyond buttons and selections, and never competes with status tones. Its rarity is what makes a primary action findable on a dense screen.", "section": "colors" },
+      { "name": "The Pod Marker Rule", "body": "Repo identity is always the computed hue dot (or its wash). Never substitute a folder icon, a letter avatar, or a hand-picked brand color for it, and never recolor a repo to match surrounding chrome.", "section": "colors" },
+      { "name": "The 13-Pixel Rule", "body": "Chrome lives at 9–11px, content at 13px, titles at 15–16px. There is no hero size and no clamp(); if a heading wants to be bigger than 16px, it is decoration and the answer is no.", "section": "typography" },
+      { "name": "The Mono-for-Machines Rule", "body": "Paths, git refs, SHAs, branch names, commands, and slugs are always monospace; human sentences are never monospace. A repo name is sans; its path is mono. This pairing is how a dense screen stays scannable.", "section": "typography" },
+      { "name": "The Dense-First Rule", "body": "When a screen feels empty, the fix is more signal (another section, live data, a placeholder with guidance) — never bigger padding or larger type to fill space.", "section": "layout" },
+      { "name": "The Flat-by-Default Rule", "body": "No shadow may appear on a resting surface — not on cards, tables, panels, or chips. Shadows exist only when an element is physically floating over other UI, and only menus (shadow-lg) and modals (shadow-2xl) float.", "section": "elevation" },
+      { "name": "The Hairline Rule", "body": "Region separation is a 7%-alpha line, full stop. If two areas need stronger separation, the answer is a tonal step in background, never a thicker border, a colored border, or a shadow.", "section": "shapes" }
+    ],
+    "dos": [
+      "Do render every inline state through the one Chip primitive (The One Chip Rule) — ok, pending, danger, neutral; nothing else invents a status color.",
+      "Do keep repo identity as the computed pod-marker dot, even next to file-type icons; the folder icon communicates entry type, the dot communicates repo.",
+      "Do use mono for paths, refs, SHAs, branches, and commands (The Mono-for-Machines Rule), with truncation + tooltip instead of wrapping.",
+      "Do show explicit loading and failure states for async and destructive operations; a failed status refresh shows an error chip, never eternal \"loading…\".",
+      "Do place destructive actions last in menus, after a Hairline separator, in Signal Red, with a confirmation that states precise consequences."
+    ],
+    "donts": [
+      "Don't add shadows to resting surfaces (The Flat-by-Default Rule) or borders stronger than Input Line (The Hairline Rule).",
+      "Don't use the Glacier accent decoratively or at large fill areas (The One Glacier Rule); it is for primary actions, focus, and links only.",
+      "Don't introduce type sizes above 16px, a second accent hue, rounded-candy radii, or a light theme (The 13-Pixel Rule; one committed dark theme).",
+      "Don't hide repo boundaries: no flattening multi-repo identity into a single generic project color, icon, or label.",
+      "Don't let empty space stay empty by stretching padding or type (The Dense-First Rule) — add signal or honest guidance instead."
+    ]
+  }
+}
