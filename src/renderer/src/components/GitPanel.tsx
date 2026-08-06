@@ -676,7 +676,7 @@ function SyncButton({
 }): React.JSX.Element {
   return (
     <button
-      className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
       title={title}
       disabled={disabled}
       onClick={onClick}

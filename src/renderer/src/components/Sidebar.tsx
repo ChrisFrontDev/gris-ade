@@ -15,7 +15,7 @@ import {
   type AgentCli
 } from '@shared/agentCatalog'
 import type { AgentScope, AppState, TaskRecord, WorkspaceRoot } from '@shared/types'
-import { cn } from '@/lib/utils'
+import { cn, plural } from '@/lib/utils'
 import { repoColor } from '@/lib/repoHue'
 import {
   activateTab,
@@ -49,7 +49,7 @@ function WorkspaceMenu({
 }): React.JSX.Element {
   const [confirmRemove, setConfirmRemove] = useState(false)
   const left = Math.max(8, Math.min(anchor.left, window.innerWidth - 240))
-  const top = Math.min(anchor.bottom + 4, window.innerHeight - 220)
+  const top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - 220))
   const row =
     'flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-accent'
 
@@ -332,7 +332,10 @@ function WorkspaceSection({
         >
           {workspace.name}
         </span>
-        <span className="ml-auto font-mono text-[10px] text-muted-foreground/70 group-hover:hidden">
+        <span
+          className="ml-auto font-mono text-[10px] text-muted-foreground/70 group-hover:hidden"
+          title={`${activeTasks.length > 0 ? `${plural(activeTasks.length, 'active task')} · ` : ''}${plural(workspace.repos.length, 'registered repo')}`}
+        >
           {activeTasks.length > 0 && `${activeTasks.length}t · `}
           {workspace.repos.length}r
         </span>

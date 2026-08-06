@@ -52,6 +52,7 @@ export function ReviewView({
       : undefined
   const [repos, setRepos] = useState<RepoDiff[] | null>(null)
   const [showGenerated, setShowGenerated] = useState(false)
+  const [wordWrap, setWordWrap] = useState(false)
   const [selected, setSelected] = useState<Selected | null>(null)
   /** view-only comparison overrides: response overrideKey → ref. */
   const [baseOverrides, setBaseOverrides] = useState<Record<string, string>>({})
@@ -124,6 +125,17 @@ export function ReviewView({
           />
           show generated agent files
         </label>
+        <label
+          className="flex items-center gap-2 text-xs text-muted-foreground"
+          title="Wrap long diff lines instead of clipping them"
+        >
+          <input
+            type="checkbox"
+            checked={wordWrap}
+            onChange={(e) => setWordWrap(e.target.checked)}
+          />
+          wrap lines
+        </label>
         <button
           className="rounded-md border border-border px-3 py-1 text-xs hover:bg-accent"
           onClick={() => void refresh()}
@@ -156,9 +168,11 @@ export function ReviewView({
               const baseRef = override ?? repo.recordedBase
               return (
                 <div key={repo.repoId} className="mb-4">
-                  <h3 className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
-                    <span className="whitespace-nowrap">{repo.repoName}</span>
-                    <span className="font-normal normal-case text-muted-foreground">
+                  <h3 className="mb-1 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide">
+                    <span className="min-w-0 max-w-full truncate" title={repo.repoName}>
+                      {repo.repoName}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap font-normal normal-case text-muted-foreground">
                       {plural(repo.files.length, 'file')} · +
                       {repo.files.reduce((n, f) => n + f.additions, 0)} −
                       {repo.files.reduce((n, f) => n + f.deletions, 0)}
@@ -180,7 +194,7 @@ export function ReviewView({
                     {!agentSessionId && baseRef && (
                       <button
                         className={cn(
-                          'ml-auto rounded px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case',
+                          'rounded px-1.5 py-0.5 font-mono text-[10px] font-normal normal-case',
                           override
                             ? 'bg-primary/20 text-primary'
                             : 'bg-accent text-muted-foreground hover:text-foreground'
@@ -297,7 +311,12 @@ export function ReviewView({
               <Suspense
                 fallback={<p className="p-6 text-sm text-muted-foreground">Loading diff editor…</p>}
               >
-                <MonacoDiff path={selected.path} before={selected.before} after={selected.after} />
+                <MonacoDiff
+                  path={selected.path}
+                  before={selected.before}
+                  after={selected.after}
+                  wordWrap={wordWrap}
+                />
               </Suspense>
             )
           ) : (

@@ -94,7 +94,7 @@ export function KanbanView({ state }: { state: AppState }): React.JSX.Element {
       <div className="mb-4 flex items-baseline gap-3">
         <h2 className="text-[15px] font-semibold">Board</h2>
         <span className="text-xs text-muted-foreground">
-          columns derive from live state — drag to pin; a pin releases when the state moves on
+          columns follow live task state — drag a card to pin it; the pin releases when the task moves on
         </span>
       </div>
 

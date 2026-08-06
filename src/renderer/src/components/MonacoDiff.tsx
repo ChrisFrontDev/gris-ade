@@ -6,11 +6,14 @@ import { languageFor, monaco } from '@/lib/monacoSetup'
 export default function MonacoDiff({
   path,
   before,
-  after
+  after,
+  wordWrap = false
 }: {
   path: string
   before: string
   after: string
+  /** wrap long lines instead of clipping them behind a horizontal scrollbar */
+  wordWrap?: boolean
 }): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -29,6 +32,7 @@ export default function MonacoDiff({
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
       renderMarginRevertIcon: false,
+      wordWrap: wordWrap ? 'on' : 'off',
       fontSize: 12,
       fontFamily: "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace"
     })
@@ -38,7 +42,7 @@ export default function MonacoDiff({
       original.dispose()
       modified.dispose()
     }
-  }, [path, before, after])
+  }, [path, before, after, wordWrap])
 
   return <div ref={containerRef} className="h-full min-h-0" />
 }
