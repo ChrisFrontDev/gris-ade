@@ -30,6 +30,7 @@ export async function loadPersistedState(): Promise<AppState> {
       ...parsed,
       // live/transient state never survives a restart
       gitStatus: {},
+      gitStatusErrors: {},
       testStatus: {},
       lastCommandRun: undefined,
       violations: [],
@@ -62,6 +63,7 @@ export async function persistNow(state: AppState): Promise<void> {
   const snapshot: AppState = {
     ...state,
     gitStatus: {},
+    gitStatusErrors: {},
     testStatus: {},
     lastCommandRun: undefined,
     violations: [],

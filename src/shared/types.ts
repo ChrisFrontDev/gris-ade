@@ -548,6 +548,10 @@ export interface AppState {
   activeTaskId?: string
   /** repoId → live git status for the active workspace */
   gitStatus: Record<string, RepoGitStatus>
+  /** repoId/worktreeId → last status refresh error. Presence means the entry
+   *  above is absent — failed refreshes never masquerade as 'loading…' or as
+   *  stale-but-fresh state. Transient, never persisted. */
+  gitStatusErrors: Record<string, string>
   /** repoId → outcome of the last profile test run. Transient, never persisted. */
   testStatus: Record<string, TestOutcome>
   /** most recent scoped command run, grouped by target. Transient. */
@@ -569,6 +573,7 @@ export interface AppState {
 export const INITIAL_APP_STATE: AppState = {
   workspaces: [],
   gitStatus: {},
+  gitStatusErrors: {},
   testStatus: {},
   violations: [],
   worktreeGitStatus: {},

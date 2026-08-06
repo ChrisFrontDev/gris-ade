@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { AppState, RepoRole, RepositoryRecord, WorkspaceRoot } from '@shared/types'
 import { repoColor } from '@/lib/repoHue'
+import { repoStatusView } from '@/lib/repoStatusView'
 import { Chip } from './Chip'
 import { CommandProfileEditor } from './CommandProfileEditor'
 import { OpenInMenu } from './OpenInMenu'
@@ -71,6 +72,7 @@ export function RepoTable({
         <tbody>
           {workspace.repos.map((repo) => {
             const status = state.gitStatus[repo.id]
+            const statusView = repoStatusView(status, state.gitStatusErrors[repo.id])
             const isRoot = workspace.rootRepoId === repo.id
             return (
               <tr key={repo.id} className="border-b border-border/50 last:border-0">
@@ -156,17 +158,30 @@ export function RepoTable({
                       (wt) => wt.repoId === repo.id && wt.setupState === 'ready'
                     )
                     if (worktree) return worktree.branch
-                    if (!status) return <span className="text-muted-foreground/40">loading…</span>
-                    return status.detached ? 'detached HEAD' : (status.branch ?? '—')
+                    if (statusView.kind === 'error')
+                      return (
+                        <span className="text-muted-foreground/40" title={statusView.message}>
+                          —
+                        </span>
+                      )
+                    if (statusView.kind === 'loading')
+                      return <span className="text-muted-foreground/40">loading…</span>
+                    return statusView.status.detached
+                      ? 'detached HEAD'
+                      : (statusView.status.branch ?? '—')
                   })()}
                 </td>
                 <td className="whitespace-nowrap px-2.5 py-2">
-                  {status ? (
+                  {statusView.kind === 'error' ? (
+                    <Chip variant="danger" title={`git status failed: ${statusView.message}`}>
+                      error
+                    </Chip>
+                  ) : statusView.kind === 'ready' ? (
                     <Chip
-                      variant={status.dirty ? 'danger' : 'ok'}
-                      title={`staged ${status.staged.length} · unstaged ${status.unstaged.length} · untracked ${status.untracked.length}`}
+                      variant={statusView.status.dirty ? 'danger' : 'ok'}
+                      title={`staged ${statusView.status.staged.length} · unstaged ${statusView.status.unstaged.length} · untracked ${statusView.status.untracked.length}`}
                     >
-                      {status.dirty ? 'dirty' : 'clean'}
+                      {statusView.status.dirty ? 'dirty' : 'clean'}
                     </Chip>
                   ) : (
                     <span className="text-xs text-muted-foreground/40">loading…</span>

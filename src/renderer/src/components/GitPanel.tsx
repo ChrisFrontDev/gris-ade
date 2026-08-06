@@ -92,25 +92,43 @@ export function GitPanel({
   const [statuses, setStatuses] = useState<
     Record<string, { status: RepoGitStatus; remote: string | null }>
   >({})
+  /** checkoutKey → fetch error — failures must not read as a perpetual '…' */
+  const [statusErrors, setStatusErrors] = useState<Record<string, string>>({})
   /** user overrides; without one, a group auto-expands when dirty or focused */
   const [expandOverrides, setExpandOverrides] = useState<Record<string, boolean>>({})
 
   const scopeKey = `${workspace.id}:${scope}`
   const refreshStatuses = useCallback(async (): Promise<void> => {
-    const results = await Promise.allSettled(
+    // tagged-union results: a failed checkout drops any stale entry and
+    // records its error — failure must not read as a perpetual '…'
+    const results = await Promise.all(
       checkouts.map(async (c) => {
         const target: GitTarget = {
           workspaceId: workspace.id,
           repoId: c.repoId,
           worktreeId: c.worktreeId
         }
-        return { key: checkoutKey(c), res: await window.gris.invoke('git:status', target) }
+        const key = checkoutKey(c)
+        try {
+          return { key, res: await window.gris.invoke('git:status', target), error: undefined }
+        } catch (e) {
+          return { key, res: undefined, error: e instanceof Error ? e.message : String(e) }
+        }
       })
     )
     setStatuses((prev) => {
       const next = { ...prev }
       for (const r of results) {
-        if (r.status === 'fulfilled') next[r.value.key] = r.value.res
+        if (r.res) next[r.key] = r.res
+        else delete next[r.key]
+      }
+      return next
+    })
+    setStatusErrors((prev) => {
+      const next = { ...prev }
+      for (const r of results) {
+        if (r.error) next[r.key] = r.error
+        else delete next[r.key]
       }
       return next
     })
@@ -119,6 +137,7 @@ export function GitPanel({
 
   useEffect(() => {
     setStatuses({})
+    setStatusErrors({})
     setExpandOverrides({})
     void refreshStatuses()
   }, [scopeKey, refreshStatuses])
@@ -229,6 +248,7 @@ export function GitPanel({
               checkout={c}
               section={section}
               status={statuses[checkoutKey(c)]?.status ?? null}
+              statusError={statusErrors[checkoutKey(c)]}
               remote={statuses[checkoutKey(c)]?.remote ?? null}
               expanded={isExpanded(c)}
               onToggle={() =>
@@ -267,6 +287,7 @@ function RepoGroup({
   checkout,
   section,
   status,
+  statusError,
   remote,
   expanded,
   onToggle,
@@ -276,6 +297,7 @@ function RepoGroup({
   checkout: Checkout
   section: Section
   status: RepoGitStatus | null
+  statusError?: string
   remote: string | null
   expanded: boolean
   onToggle: () => void
@@ -441,8 +463,20 @@ function RepoGroup({
         />
         <span className="truncate text-xs font-medium">{checkout.repoName}</span>
         <span className="truncate font-mono text-[10px] text-muted-foreground">
-          {status?.detached ? `detached @ ${status.headSha.slice(0, 7)}` : (checkout.branch ?? status?.branch ?? '…')}
+          {statusError && !status
+            ? 'unavailable'
+            : status?.detached
+              ? `detached @ ${status.headSha.slice(0, 7)}`
+              : (checkout.branch ?? status?.branch ?? '…')}
         </span>
+        {statusError && (
+          <span
+            className="shrink-0 font-mono text-[10px] font-semibold text-destructive"
+            title={`git status failed: ${statusError}`}
+          >
+            !
+          </span>
+        )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
           {changedCount > 0 && (
             <span className="flex items-center gap-0.5 text-amber-500" title={plural(changedCount, 'changed file')}>

@@ -499,6 +499,7 @@ function PrimaryGroup({
         <div className="ml-4 border-l border-border/40 pl-1.5">
           {workspace.repos.map((repo) => {
             const status = state.gitStatus[repo.id]
+            const statusError = state.gitStatusErrors[repo.id]
             return (
               <div
                 key={repo.id}
@@ -518,6 +519,14 @@ function PrimaryGroup({
                 {status?.branch && (
                   <span className="truncate font-mono text-[10px] text-muted-foreground">
                     {status.branch}
+                  </span>
+                )}
+                {statusError && (
+                  <span
+                    className="shrink-0 text-[10px] font-semibold text-destructive"
+                    title={`git status failed: ${statusError}`}
+                  >
+                    !
                   </span>
                 )}
                 {status?.dirty && (

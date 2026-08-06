@@ -149,29 +149,49 @@ export function resolveDuplicate(workspaceId: string, key: string, chosenPaths: 
 
 export async function refreshGitStatus(workspaceId: string): Promise<void> {
   const workspace = mustGetWorkspace(workspaceId)
-  const statuses = await Promise.allSettled(
-    workspace.repos.map((repo) => getRepoStatus(repo.id, repo.path))
-  )
   // ready worktrees of active tasks get their own live status, keyed by worktree id
   const readyWorktrees = workspace.tasks
     .filter((t) => t.status === 'active')
     .flatMap((t) => t.worktrees.filter((wt) => wt.setupState === 'ready'))
-  const worktreeStatuses = await Promise.allSettled(
-    readyWorktrees.map((wt) => getRepoStatus(wt.id, wt.path))
-  )
-  update((draft) => {
-    for (const result of statuses) {
-      if (result.status === 'fulfilled') draft.gitStatus[result.value.repoId] = result.value
+
+  // Progressive per-repo updates: each result broadcasts as it lands, so fast
+  // repos render immediately instead of waiting for the slowest one. Failures
+  // are recorded in gitStatusErrors and any stale entry is dropped — a failed
+  // refresh must never read as 'loading…' or as fresh state.
+  const track = async (
+    id: string,
+    path: string,
+    map: 'gitStatus' | 'worktreeGitStatus'
+  ): Promise<void> => {
+    try {
+      const status = await getRepoStatus(id, path)
+      update((draft) => {
+        draft[map][id] = status
+        delete draft.gitStatusErrors[id]
+      })
+    } catch (e) {
+      update((draft) => {
+        delete draft[map][id]
+        draft.gitStatusErrors[id] = e instanceof Error ? e.message : String(e)
+      })
     }
+  }
+
+  await Promise.allSettled([
+    ...workspace.repos.map((repo) => track(repo.id, repo.path, 'gitStatus')),
+    ...readyWorktrees.map((wt) => track(wt.id, wt.path, 'worktreeGitStatus'))
+  ])
+
+  update((draft) => {
     // drop stale entries for THIS workspace's worktrees only (the map is global)
     const liveIds = new Set(readyWorktrees.map((wt) => wt.id))
     const workspaceIds = new Set(workspace.tasks.flatMap((t) => t.worktrees.map((wt) => wt.id)))
     for (const id of Object.keys(draft.worktreeGitStatus)) {
       if (workspaceIds.has(id) && !liveIds.has(id)) delete draft.worktreeGitStatus[id]
     }
-    // getRepoStatus was called with the worktree id, so repoId here IS the worktree id
-    for (const result of worktreeStatuses) {
-      if (result.status === 'fulfilled') draft.worktreeGitStatus[result.value.repoId] = result.value
+    // prune errors for worktrees that no longer exist at all
+    for (const id of Object.keys(draft.gitStatusErrors)) {
+      if (workspaceIds.has(id) && !liveIds.has(id)) delete draft.gitStatusErrors[id]
     }
   })
 }

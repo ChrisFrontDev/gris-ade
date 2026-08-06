@@ -7,6 +7,7 @@ import { flushPersist, loadPersistedState, schedulePersist } from './persistence
 import { getState, onPersist, replaceState } from './store'
 import { disposeAllPtys } from './terminal/pty'
 import { startUsagePoller } from './usage/poller'
+import { refreshGitStatus } from './workspace/registry'
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
@@ -28,6 +29,12 @@ async function main(): Promise<void> {
 
   const { createMainWindow } = await import('./windows')
   createMainWindow()
+
+  // Cold-start derivation: without this, gitStatus stayed empty until the user
+  // opened Mission Control (the only polling view) or clicked Refresh, leaving
+  // the overview/sidebar on 'loading…' indefinitely. Progressive per-repo
+  // broadcasts make repos pop in as their status lands.
+  void Promise.allSettled(getState().workspaces.map((w) => refreshGitStatus(w.id)))
 
   app.on('second-instance', () => {
     const win = BrowserWindow.getAllWindows()[0]

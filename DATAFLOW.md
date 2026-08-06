@@ -7,9 +7,10 @@ This document describes the authoritative path for user actions and background u
 1. `src/main/index.ts` waits for Electron readiness and loads the persisted JSON snapshot.
 2. `persistence.loadPersistedState` merges durable data with `INITIAL_APP_STATE`, clears transient Git, agent, command, violation, approval, and usage fields, then applies the active workspace's startup preference. `primary` clears the restored task; `last` (and legacy records without a preference) restores it only if that task is still active.
 3. Main registers typed IPC handlers, auditing, background watchers, usage polling, and the main window.
-4. Renderer `store.ts` requests the initial state and subscribes to `push:state`.
-5. Every main-process `update()` broadcasts a complete snapshot and schedules an atomic persisted write.
-6. Renderer components re-render from the pushed snapshot; `uiStore` remains local and ephemeral.
+4. Main kicks off a cold-start `refreshGitStatus` across every persisted workspace. Each repo/worktree broadcasts as its status lands (progressive, not batched); a failed refresh drops any stale entry and records `gitStatusErrors[id]` so surfaces show an explicit error instead of perpetual "loading…". Mission Control still re-refreshes on a 10 s interval while visible.
+5. Renderer `store.ts` requests the initial state and subscribes to `push:state`.
+6. Every main-process `update()` broadcasts a complete snapshot and schedules an atomic persisted write.
+7. Renderer components re-render from the pushed snapshot; `uiStore` remains local and ephemeral.
 
 ## Workspace registration and refresh
 
@@ -268,4 +269,4 @@ Both use inline two-click confirmation, but their explanatory copy must keep thi
 
 Persisted: workspace/repository registration, tasks/worktrees, summary-only task delivery checks and confirmed heads, configuration, active IDs, duplicate resolutions, Open-in targets, and other durable product records.
 
-Re-derived/transient: primary/worktree Git status, live agent sessions, pending remote operations, usage, violations, and recent command/test results. These fields are cleared during both load and persisted snapshot creation so stale operational state cannot survive a restart.
+Re-derived/transient: primary/worktree Git status and per-repo status-refresh errors, live agent sessions, pending remote operations, usage, violations, and recent command/test results. These fields are cleared during both load and persisted snapshot creation so stale operational state cannot survive a restart.
