@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   collectAttention,
+  fleetAttentionCount,
+  rankAttention,
   resolveAttentionDestination
 } from '../../src/renderer/src/lib/missionControl'
 import { INITIAL_APP_STATE, type AppState, type RepoGitStatus } from '../../src/shared/types'
@@ -39,6 +41,44 @@ describe('Mission Control Primary destinations', () => {
       taskId: 'task',
       tabId: 'term:agent-task'
     })
+  })
+})
+
+describe('Mission Control status-error attention', () => {
+  it('collects a failed status refresh with its message and routes it to source control', () => {
+    const state = missionState()
+    state.gitStatusErrors['repo-primary'] = 'fatal: not a git repository'
+
+    const item = collectAttention(state).find((i) => i.key === 'status-error:repo-primary')!
+    expect(item.kind).toBe('status-error')
+    expect(item.title).toContain('Primary')
+    expect(item.detail).toBe('fatal: not a git repository')
+    expect(resolveAttentionDestination(item, state)).toEqual({
+      workspaceId: 'workspace',
+      gitTarget: { repoId: 'repo-primary' }
+    })
+  })
+
+  it('ranks status errors ahead of unpushed and dirty items', () => {
+    const state = missionState()
+    state.gitStatusErrors['repo-primary'] = 'boom'
+    const ranked = rankAttention(collectAttention(state))
+    const errorIndex = ranked.findIndex((i) => i.kind === 'status-error')
+    const dirtyIndex = ranked.findIndex((i) => i.kind === 'dirty')
+    expect(errorIndex).toBeGreaterThanOrEqual(0)
+    expect(dirtyIndex).toBeGreaterThan(errorIndex)
+  })
+
+  it('fleetAttentionCount counts ranked items plus pending approvals', () => {
+    const state = missionState()
+    const baseline = collectAttention(state).length
+    expect(fleetAttentionCount(state)).toBe(baseline)
+
+    state.pendingRemoteOps.push(
+      { workspaceId: 'workspace', scope: { kind: 'primary' }, ts: '1', command: 'git push', cwd: '/workspace' },
+      { workspaceId: 'workspace', scope: { kind: 'primary' }, ts: '2', command: 'git fetch', cwd: '/workspace' }
+    )
+    expect(fleetAttentionCount(state)).toBe(baseline + 2)
   })
 })
 

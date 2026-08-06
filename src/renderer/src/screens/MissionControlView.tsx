@@ -148,7 +148,8 @@ export function MissionControlView({ state }: { state: AppState }): React.JSX.El
                   variant={
                     item.kind === 'conflicts' ||
                     item.kind === 'setup-failed' ||
-                    item.kind === 'agent-failed'
+                    item.kind === 'agent-failed' ||
+                    item.kind === 'status-error'
                       ? 'danger'
                       : item.kind === 'tests-failed' || item.kind === 'violation'
                         ? 'pending'

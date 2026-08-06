@@ -3,8 +3,9 @@ import { GripVertical, Sparkles } from 'lucide-react'
 import type { AppState, BoardColumn, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { deriveColumn, displayColumn } from '@shared/board'
 import { cn, plural } from '@/lib/utils'
+import { fleetAttentionCount } from '@/lib/missionControl'
 import { repoColor } from '@/lib/repoHue'
-import { activateTab, openReviewTab } from '../uiStore'
+import { activateTab, openMissionControl, openReviewTab } from '../uiStore'
 import { Chip } from '../components/Chip'
 
 const GIT_REFRESH_MS = 10_000
@@ -89,6 +90,8 @@ export function KanbanView({ state }: { state: AppState }): React.JSX.Element {
     })
   }
 
+  const triageCount = fleetAttentionCount(state)
+
   return (
     <div className="mx-auto flex h-full max-w-6xl flex-col">
       <div className="mb-4 flex items-baseline gap-3">
@@ -96,6 +99,16 @@ export function KanbanView({ state }: { state: AppState }): React.JSX.Element {
         <span className="text-xs text-muted-foreground">
           columns follow live task state — drag a card to pin it; the pin releases when the task moves on
         </span>
+        {triageCount > 0 && (
+          <button
+            className="ml-auto flex shrink-0 items-center gap-1.5 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            title="These items need a human — triage them in mission control"
+            onClick={() => openMissionControl()}
+          >
+            <Chip variant="pending">{triageCount}</Chip>
+            needs attention →
+          </button>
+        )}
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-4 gap-3">

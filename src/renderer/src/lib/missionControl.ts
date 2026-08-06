@@ -6,6 +6,7 @@ export interface AttentionItem {
   key: string
   kind:
     | 'approval'
+    | 'status-error'
     | 'conflicts'
     | 'setup-failed'
     | 'agent-failed'
@@ -20,13 +21,14 @@ export interface AttentionItem {
 
 const KIND_PRIORITY: Record<AttentionItem['kind'], number> = {
   approval: 0,
-  conflicts: 1,
-  'setup-failed': 2,
-  'agent-failed': 3,
-  'tests-failed': 4,
-  violation: 5,
-  unpushed: 6,
-  dirty: 7
+  'status-error': 1,
+  conflicts: 2,
+  'setup-failed': 3,
+  'agent-failed': 4,
+  'tests-failed': 5,
+  violation: 6,
+  unpushed: 7,
+  dirty: 8
 }
 
 export function rankAttention(items: AttentionItem[]): AttentionItem[] {
@@ -77,6 +79,18 @@ export function collectAttention(state: AppState): AttentionItem[] {
       }
     }
     for (const repo of workspace.repos) {
+      const statusError = state.gitStatusErrors[repo.id]
+      if (statusError) {
+        // a failed refresh drops the stale entry, so no dirty/unpushed item
+        // exists for this repo — the error IS its attention item
+        items.push({
+          key: `status-error:${repo.id}`,
+          kind: 'status-error',
+          workspaceName: workspace.name,
+          title: `Primary · ${repo.name}: git status failed`,
+          detail: statusError
+        })
+      }
       if (state.testStatus[repo.id] === 'failed') {
         items.push({
           key: `tests:${repo.id}`,
@@ -150,7 +164,12 @@ export function resolveAttentionDestination(
   state: AppState
 ): AttentionDestination | undefined {
   const [, kindId] = item.key.split(':')
-  if (item.kind === 'unpushed' || item.kind === 'dirty' || item.kind === 'conflicts') {
+  if (
+    item.kind === 'unpushed' ||
+    item.kind === 'dirty' ||
+    item.kind === 'conflicts' ||
+    item.kind === 'status-error'
+  ) {
     for (const workspace of state.workspaces) {
       const repo = workspace.repos.find((candidate) => candidate.id === kindId)
       if (repo) return { workspaceId: workspace.id, gitTarget: { repoId: repo.id } }
@@ -189,4 +208,10 @@ export function resolveAttentionDestination(
     if (workspace) return { workspaceId: workspace.id, overview: true }
   }
   return undefined
+}
+
+/** Board-header triage chip: everything Fleet would show in Needs attention —
+ *  ranked items plus pending remote-op approvals (which Fleet renders inline). */
+export function fleetAttentionCount(state: AppState): number {
+  return collectAttention(state).length + state.pendingRemoteOps.length
 }

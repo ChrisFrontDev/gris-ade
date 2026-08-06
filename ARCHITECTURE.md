@@ -57,7 +57,7 @@ Key UI areas are:
 - `screens/ReviewView.tsx`: context and launch-checkpoint diffs grouped by repository.
 - `screens/FinishTaskView.tsx`: multi-repository verification, delivery handoff, containment confirmation, and cleanup entry.
 - `screens/WorkspaceView.tsx`: workspace startup-context preference, repository table, active tasks, scoped commands, and the lower-half signal sections — a hide-when-empty Needs attention section (status errors, pending approvals, dirty/ahead checkouts), Recent activity (command/test outcomes), and Recent agent sessions, all derived from live `AppState` and routing to the git panel, mission control, or Agents panel.
-- `screens/MissionControlView.tsx`: cross-workspace attention and agent status.
+- `screens/MissionControlView.tsx`: cross-workspace attention and agent status. Its needs-attention model (conflicts, setup/agent/test failures, violations, unpushed, dirty, and status-refresh errors) is shared with the Board header's triage chip, which counts the same items plus pending approvals and routes here.
 
 ### Shared contracts and policy
 
