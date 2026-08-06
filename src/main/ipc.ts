@@ -12,7 +12,7 @@ import {
 import type { ActionName, ActionReq, ActionRes } from '@shared/ipc'
 import { agentSessionScope } from '@shared/agentScope'
 import { getState, update } from './store'
-import { createPty, disposePty, resizePty, writePty } from './terminal/pty'
+import { createPty, disposePty, resizePty, scopedPtyLabel, writePty } from './terminal/pty'
 import {
   addWorkspace,
   refreshWorkspace,
@@ -178,7 +178,7 @@ export function registerIpcHandlers(): void {
     )
     const repo = repoId ? workspace.repos.find((r) => r.id === repoId) : undefined
     const { id } = createPty({ cwd: resolved.cwd })
-    return { id, cwd: resolved.cwd, label: repo ? repo.name : 'root' }
+    return { id, cwd: resolved.cwd, label: scopedPtyLabel(workspace, repo) }
   })
 
   handle('agent:spawn', ({ workspaceId, scope, repoId, agent, resumeSessionId }) => {

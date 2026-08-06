@@ -21,6 +21,14 @@ export function MoveAgentToWorktreeDialog({
   const [moving, setMoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !moving) onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, moving])
+
   const loadPlan = useCallback(
     async (requestedSlug?: string): Promise<void> => {
       setLoading(true)

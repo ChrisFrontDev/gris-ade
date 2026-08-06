@@ -39,6 +39,14 @@ export function TaskWizard({
 
   const effectiveSlug = slugEdited ? slug : slugify(title)
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !creating) onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, creating])
+
   const refreshPlan = useCallback(async (): Promise<void> => {
     if (!effectiveSlug || selected.size === 0) {
       setPlan(null)
@@ -117,7 +125,7 @@ export function TaskWizard({
           <label className="text-xs text-muted-foreground">
             Title
             <input
-              className="mt-1 w-full rounded-md border border-input bg-transparent px-2 py-1.5 text-sm text-foreground"
+              className="mt-1 w-full rounded-md border border-input bg-transparent px-2 py-1.5 text-sm text-foreground focus:border-ring focus:outline-none"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Add SSO login"
@@ -127,7 +135,7 @@ export function TaskWizard({
           <label className="text-xs text-muted-foreground">
             Slug
             <input
-              className="mt-1 w-full rounded-md border border-input bg-transparent px-2 py-1.5 font-mono text-sm text-foreground"
+              className="mt-1 w-full rounded-md border border-input bg-transparent px-2 py-1.5 font-mono text-sm text-foreground focus:border-ring focus:outline-none"
               value={effectiveSlug}
               onChange={(e) => {
                 setSlugEdited(true)
@@ -206,7 +214,9 @@ export function TaskWizard({
                     }}
                   />
                   <span className="font-medium">{repo.name}</span>
-                  <span className="font-mono text-xs text-muted-foreground">{repo.relPath}</span>
+                  {repo.relPath !== repo.name && (
+                    <span className="font-mono text-xs text-muted-foreground">{repo.relPath}</span>
+                  )}
                 </label>
 
                 {isSelected && repoPlan && (
@@ -214,13 +224,13 @@ export function TaskWizard({
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-muted-foreground">branch</span>
                       <input
-                        className="rounded border border-input bg-transparent px-2 py-0.5 font-mono text-xs"
+                        className="rounded border border-input bg-transparent px-2 py-0.5 font-mono text-xs focus:border-ring focus:outline-none"
                         value={override.branch ?? repoPlan.suggestedBranch}
                         onChange={(e) => setOverride(repo.id, { branch: e.target.value })}
                       />
                       <span className="text-xs text-muted-foreground">from</span>
                       <input
-                        className="w-28 rounded border border-input bg-transparent px-2 py-0.5 font-mono text-xs"
+                        className="w-28 rounded border border-input bg-transparent px-2 py-0.5 font-mono text-xs focus:border-ring focus:outline-none"
                         value={override.baseRef ?? repoPlan.baseRef}
                         onChange={(e) => setOverride(repo.id, { baseRef: e.target.value })}
                       />
@@ -295,11 +305,15 @@ export function TaskWizard({
             Cancel
           </button>
           <button
-            className="rounded-md bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-40"
+            className="rounded-md bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             disabled={!specs || !excluded || creating || !effectiveSlug}
             onClick={() => void create()}
           >
-            {creating ? 'Creating…' : `Create ${selected.size} worktree(s)`}
+            {creating
+              ? 'Creating…'
+              : selected.size === 0
+                ? 'Create worktrees'
+                : `Create ${selected.size} worktree(s)`}
           </button>
         </div>
       </div>

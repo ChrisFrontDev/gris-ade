@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Ellipsis,
   FolderPlus,
@@ -52,6 +52,14 @@ function WorkspaceMenu({
   const top = Math.min(anchor.bottom + 4, window.innerHeight - 220)
   const row =
     'flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-accent'
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   function activate(): Promise<unknown> {
     return window.gris.invoke('workspace:setActive', { workspaceId: workspace.id })

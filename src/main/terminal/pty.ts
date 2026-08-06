@@ -25,6 +25,14 @@ interface PtySession {
 
 const sessions = new Map<string, PtySession>()
 
+/**
+ * Tab label for a scoped terminal: the repo name, or the workspace name for a
+ * workspace-root scope. (The old fallback 'root' read like the Unix user.)
+ */
+export function scopedPtyLabel(workspace: { name: string }, repo?: { name: string }): string {
+  return repo ? repo.name : workspace.name
+}
+
 export interface CreatePtyOptions {
   cwd?: string
   shell?: string

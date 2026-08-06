@@ -31,6 +31,15 @@ export function CleanupDialog({
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      // never dismiss mid-mutation: a half-applied cleanup must stay visible
+      if (event.key === 'Escape' && !running) onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, running])
+
+  useEffect(() => {
     void window.gris
       .invoke('task:cleanupPlan', { workspaceId: workspace.id, taskId: task.id })
       .then(({ entries }) => {
