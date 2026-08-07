@@ -732,12 +732,26 @@ export default function App(): React.JSX.Element {
           <p className="mb-4 text-xs text-muted-foreground">
             One task, many repos. Add a workspace folder to begin.
           </p>
+          <ol className="mx-auto mb-5 w-fit space-y-1 text-left font-mono text-[11px] text-muted-foreground">
+            <li>
+              <span className="text-foreground/70">1</span> add a workspace folder
+            </li>
+            <li>
+              <span className="text-foreground/70">2</span> register detected repos
+            </li>
+            <li>
+              <span className="text-foreground/70">3</span> create a task with linked worktrees
+            </li>
+          </ol>
           <button
             className="rounded-md bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
             onClick={() => void window.gris.invoke('workspace:pickAndAdd', undefined)}
           >
             Add workspace…
           </button>
+          <p className="mt-4 text-[11px] text-muted-foreground/70">
+            Registration is always explicit — Gris never touches a repo you didn't choose.
+          </p>
         </div>
       </div>
     )

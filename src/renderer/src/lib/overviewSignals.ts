@@ -43,6 +43,14 @@ export function overviewAttentionItems(
   return items
 }
 
+/** First-run bridge: the Detected section is visible only while a workspace
+ *  has zero registered repos — it self-dismisses on first registration. */
+export function showDetectedSection(
+  workspace: Pick<WorkspaceRoot, 'repos' | 'detectedUnregistered'>
+): boolean {
+  return workspace.repos.length === 0
+}
+
 /** Repos with a recorded test outcome; 'not-run' is the absence of signal,
  *  not a row. Empty list renders the section's honest empty line. */
 export function overviewTestOutcomes(

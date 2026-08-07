@@ -234,7 +234,15 @@ export function Sidebar({
         })}
 
         {state.workspaces.length === 0 && (
-          <p className="px-2 py-2 text-xs text-muted-foreground">No workspaces yet.</p>
+          <div className="px-2 py-2">
+            <p className="mb-1.5 text-xs text-muted-foreground">No workspaces yet.</p>
+            <button
+              className="w-full rounded-md border border-border px-2 py-1 text-left text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              onClick={() => void window.gris.invoke('workspace:pickAndAdd', undefined)}
+            >
+              Add workspace…
+            </button>
+          </div>
         )}
       </div>
     </aside>

@@ -14,6 +14,7 @@ import {
 import {
   overviewAttentionItems,
   overviewTestOutcomes,
+  showDetectedSection,
   type AttentionItem
 } from '@/lib/overviewSignals'
 import { repoColor } from '@/lib/repoHue'
@@ -64,6 +65,93 @@ function attentionText(item: AttentionItem): { name: string; detail: string; tit
         detail: `${item.ahead} unpushed commit${item.ahead === 1 ? '' : 's'}`
       }
   }
+}
+
+/**
+ * First-run bridge: a workspace with detected-but-unregistered repos. Rows
+ * mirror the sidebar's detected grammar (hollow dot = not yet a pod marker)
+ * and register through the same explicit per-path IPC — 'register all' is
+ * simply N explicit registrations, surfaced as such.
+ */
+export function DetectedSection({ workspace }: { workspace: WorkspaceRoot }): React.JSX.Element | null {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!showDetectedSection(workspace)) return null
+  const detected = workspace.detectedUnregistered
+
+  async function register(path: string): Promise<void> {
+    setError(null)
+    try {
+      await window.gris.invoke('repo:register', { workspaceId: workspace.id, path })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  async function registerAll(): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      for (const d of detected) {
+        await window.gris.invoke('repo:register', { workspaceId: workspace.id, path: d.path })
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SectionShell
+      title="Detected — choose what to register"
+      meta={detected.length > 0 ? `${detected.length} repo${detected.length === 1 ? '' : 's'}` : undefined}
+    >
+      {error && <p className="mb-2 rounded bg-destructive/10 p-2 text-xs text-destructive">{error}</p>}
+      {detected.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No git repos found under this folder yet — nested repos are discovered automatically as
+          they appear.
+        </p>
+      ) : (
+        <>
+          <ul className="space-y-1">
+            {detected.map((d) => (
+              <li key={d.path} className="flex items-center gap-2 px-2 py-1 text-xs">
+                <span className="h-2 w-2 shrink-0 rounded-full border border-muted-foreground/40" />
+                <span className="font-medium">{d.name}</span>
+                <span className="truncate font-mono text-[10px] text-muted-foreground" title={d.path}>
+                  {d.path}
+                </span>
+                {d.ignoredByParent && (
+                  <span className="shrink-0 text-[10px] text-muted-foreground/70">
+                    (ignored by parent)
+                  </span>
+                )}
+                <button
+                  className="ml-auto shrink-0 rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-40"
+                  disabled={busy}
+                  title="Explicitly register this repo — nothing is auto-registered"
+                  onClick={() => void register(d.path)}
+                >
+                  register
+                </button>
+              </li>
+            ))}
+          </ul>
+          {detected.length > 1 && (
+            <button
+              className="mt-2 rounded-md border border-border px-3 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+              disabled={busy}
+              onClick={() => void registerAll()}
+            >
+              {busy ? 'Registering…' : `Register all ${detected.length} explicitly`}
+            </button>
+          )}
+        </>
+      )}
+    </SectionShell>
+  )
 }
 
 export function AttentionSection({

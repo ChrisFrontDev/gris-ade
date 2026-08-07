@@ -37,8 +37,7 @@ export function RepoTable({
   if (workspace.repos.length === 0) {
     return (
       <p className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">
-        No repos registered yet. Register the detected repos below — registration is always
-        explicit; nothing is auto-registered.
+        No repos registered yet — registration is always explicit; nothing is auto-registered.
       </p>
     )
   }

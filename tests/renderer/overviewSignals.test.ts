@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { RepoGitStatus, WorkspaceRoot } from '@shared/types'
-import { overviewAttentionItems, overviewTestOutcomes } from '../../src/renderer/src/lib/overviewSignals'
+import {
+  overviewAttentionItems,
+  overviewTestOutcomes,
+  showDetectedSection
+} from '../../src/renderer/src/lib/overviewSignals'
 
 function repo(id: string): {
   id: string
@@ -117,6 +121,23 @@ describe('overviewAttentionItems', () => {
       gitStatus: { api: status('api', { ahead: 2 }) }
     })
     expect(items).toEqual([{ kind: 'unpushed', repoId: 'api', repoName: 'api', ahead: 2 }])
+  })
+})
+
+describe('showDetectedSection', () => {
+  it('is visible while no repos are registered, even with nothing detected', () => {
+    expect(showDetectedSection({ repos: [], detectedUnregistered: [] })).toBe(true)
+    expect(
+      showDetectedSection({
+        repos: [],
+        detectedUnregistered: [{ path: '/ws/api', name: 'api', ignoredByParent: true }]
+      })
+    ).toBe(true)
+  })
+
+  it('self-dismisses the moment any repo is registered', () => {
+    const ws = workspace(['api'])
+    expect(showDetectedSection({ repos: ws.repos, detectedUnregistered: [] })).toBe(false)
   })
 })
 
