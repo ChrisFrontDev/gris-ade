@@ -3,6 +3,14 @@ import { GripVertical, Sparkles } from 'lucide-react'
 import type { AppState, BoardColumn, TaskRecord, WorkspaceRoot } from '@shared/types'
 import { deriveColumn, displayColumn } from '@shared/board'
 import { cn, plural } from '@/lib/utils'
+import {
+  cardAgentBadges,
+  cardRepoMeta,
+  cardVerification,
+  type CardAgentBadges,
+  type CardRepoMeta,
+  type CardVerification
+} from '@/lib/boardCards'
 import { fleetAttentionCount } from '@/lib/missionControl'
 import { repoColor } from '@/lib/repoHue'
 import { activateTab, openMissionControl, openReviewTab } from '../uiStore'
@@ -24,7 +32,9 @@ interface Card {
   derived: BoardColumn
   column: BoardColumn
   pinned: boolean
-  runningAgents: number
+  badges: CardAgentBadges
+  verification: CardVerification | undefined
+  repoMeta: CardRepoMeta
 }
 
 /**
@@ -67,9 +77,9 @@ export function KanbanView({ state }: { state: AppState }): React.JSX.Element {
         derived,
         column,
         pinned: column !== derived,
-        runningAgents: state.agentSessions.filter(
-          (s) => s.taskId === task.id && s.status === 'running'
-        ).length
+        badges: cardAgentBadges(state.agentSessions, task.id),
+        verification: cardVerification(task, state.worktreeGitStatus),
+        repoMeta: cardRepoMeta(task, state.worktreeGitStatus)
       }
     })
   })
@@ -177,12 +187,20 @@ function BoardCard({ card }: { card: Card }): React.JSX.Element {
           />
         )}
         <span className="truncate text-xs font-medium">{task.title}</span>
-        {card.runningAgents > 0 && (
+        {card.badges.needsInput > 0 && (
           <span
             className="flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-amber-400"
-            title={`${plural(card.runningAgents, 'agent')} running`}
+            title={`${plural(card.badges.needsInput, 'agent')} waiting for your input`}
           >
-            <Sparkles size={10} /> {card.runningAgents}
+            <Sparkles size={10} /> {card.badges.needsInput}!
+          </span>
+        )}
+        {card.badges.running - card.badges.needsInput > 0 && (
+          <span
+            className="flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-muted-foreground"
+            title={`${plural(card.badges.running - card.badges.needsInput, 'agent')} running`}
+          >
+            <Sparkles size={10} /> {card.badges.running - card.badges.needsInput}
           </span>
         )}
         {card.pinned && (
@@ -227,8 +245,37 @@ function BoardCard({ card }: { card: Card }): React.JSX.Element {
             />
           )
         })}
+        {(card.repoMeta.dirty > 0 || card.repoMeta.ahead > 0) && (
+          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+            {card.repoMeta.dirty > 0 && (
+              <span className="text-amber-400">{card.repoMeta.dirty} dirty</span>
+            )}
+            {card.repoMeta.dirty > 0 && card.repoMeta.ahead > 0 && ' · '}
+            {card.repoMeta.ahead > 0 && `↑${card.repoMeta.ahead}`}
+          </span>
+        )}
+        {card.verification && (
+          <Chip
+            variant={
+              card.verification === 'verified'
+                ? 'ok'
+                : card.verification === 'failed'
+                  ? 'danger'
+                  : 'pending'
+            }
+            title={
+              card.verification === 'verified'
+                ? 'delivery checks passed on the current task heads'
+                : card.verification === 'failed'
+                  ? 'delivery checks failed on the current task heads'
+                  : 'commits landed after verification — run checks again in Finish'
+            }
+          >
+            {card.verification}
+          </Chip>
+        )}
         {task.status === 'active' && (
-          <span className="ml-auto flex gap-1">
+          <span className="ml-auto flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
             <button
               className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
               title="Make this the working context"
