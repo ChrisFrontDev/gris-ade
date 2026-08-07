@@ -35,6 +35,11 @@ typography:
     fontSize: "13px"
     fontWeight: 400
     lineHeight: 1.5
+  prose:
+    fontFamily: "ui-sans-serif, system-ui, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.65
   meta:
     fontFamily: "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, 'Cascadia Code', monospace"
     fontSize: "11px"
@@ -55,6 +60,7 @@ typography:
     fontWeight: 500
     letterSpacing: "0.05em"
 rounded:
+  xs: "4px"
   sm: "3.2px"
   md: "5.2px"
   lg: "7.2px"
@@ -82,19 +88,19 @@ components:
     backgroundColor: "{colors.buoy-green-wash}"
     textColor: "{colors.buoy-green}"
     typography: "{typography.chip}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.xs}"
     padding: "2px 6px"
   chip-pending:
     backgroundColor: "{colors.beacon-amber-wash}"
     textColor: "{colors.beacon-amber}"
     typography: "{typography.chip}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.xs}"
     padding: "2px 6px"
   chip-danger:
     backgroundColor: "{colors.signal-red-wash}"
     textColor: "{colors.signal-red}"
     typography: "{typography.chip}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.xs}"
     padding: "2px 6px"
   input-field:
     backgroundColor: "transparent"
@@ -209,12 +215,14 @@ The system is flat by default. Depth is conveyed by tonal steps (Abyssal → Dee
 
 The form language is slightly rounded engineering: small radii that take the edge off without ever becoming soft.
 
-- Radius scale: tight steps (**3.2px** chips/small controls, **5.2px** buttons/inputs, **7.2px** cards/tables), derived from a 0.45rem base.
+- Radius scale: a 4px utility step (the default `rounded`, used by chips and inline code pills) over tight steps (**3.2px** small controls, **5.2px** buttons/inputs, **7.2px** cards/tables), derived from a 0.45rem base.
 - **Dialogs break the scale upward** (12px) as an elevation signal — the bigger radius says "modal", not "friendly".
 - Pod markers, status dots, and dirty indicators are full circles.
 - Containers are separated by hairline borders, not by shadow or generous whitespace; table and panel corners clip their content to the container radius.
 
 **The Hairline Rule.** Region separation is a 7%-alpha line, full stop. If two areas need stronger separation, the answer is a tonal step in background, never a thicker border, a colored border, or a shadow.
+
+**The Side-Tab Exception.** The one permitted thick stroke is the rendered-markdown blockquote marker (3px left edge in Hairline color): it marks quote *semantics* inside prose, not region separation, and it may never leak into chrome.
 
 ## Components
 
@@ -257,6 +265,7 @@ The form language is slightly rounded engineering: small radii that take the edg
 - **Do** keep repo identity as the computed pod-marker dot, even next to file-type icons; the folder icon communicates entry type, the dot communicates repo.
 - **Do** use mono for paths, refs, SHAs, branches, and commands (The Mono-for-Machines Rule), with truncation + tooltip instead of wrapping.
 - **Do** show explicit loading and failure states for async and destructive operations; a failed status refresh shows an error chip, never eternal "loading…".
+- **Do** keep every interactive element keyboard-reachable and visibly focused: a 1px Glacier outline on `:focus-visible` (keyboard-only), and hover-revealed actions must also appear when their row has `:focus-within` — a `hidden`-until-hover control inside a non-focusable row is an accessibility defect.
 - **Do** place destructive actions last in menus, after a Hairline separator, in Signal Red, with a confirmation that states precise consequences.
 
 ### Don't:

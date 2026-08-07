@@ -18,6 +18,7 @@
       "display": { "displayName": "Display", "purpose": "Dialog titles only — nothing else earns 16px." },
       "headline": { "displayName": "Headline", "purpose": "Screen header bars (Mission control, Review)." },
       "body": { "displayName": "Body", "purpose": "The shell default: buttons, rows, menus, prose." },
+      "prose": { "displayName": "Prose", "purpose": "Rendered-markdown reading view only — 14px/1.65 for long-form comfort." },
       "meta": { "displayName": "Meta", "purpose": "Dense chrome rows: menu items, sync buttons, badges, file rows. Mono." },
       "microhead": { "displayName": "Microhead", "purpose": "Table and section headers, secondary buttons. Sans, often uppercase." },
       "label": { "displayName": "Label", "purpose": "Sidebar meta, keyboard hints, compact badges. Mono." },
@@ -123,13 +124,15 @@
       { "name": "The Mono-for-Machines Rule", "body": "Paths, git refs, SHAs, branch names, commands, and slugs are always monospace; human sentences are never monospace. A repo name is sans; its path is mono. This pairing is how a dense screen stays scannable.", "section": "typography" },
       { "name": "The Dense-First Rule", "body": "When a screen feels empty, the fix is more signal (another section, live data, a placeholder with guidance) — never bigger padding or larger type to fill space.", "section": "layout" },
       { "name": "The Flat-by-Default Rule", "body": "No shadow may appear on a resting surface — not on cards, tables, panels, or chips. Shadows exist only when an element is physically floating over other UI, and only menus (shadow-lg) and modals (shadow-2xl) float.", "section": "elevation" },
-      { "name": "The Hairline Rule", "body": "Region separation is a 7%-alpha line, full stop. If two areas need stronger separation, the answer is a tonal step in background, never a thicker border, a colored border, or a shadow.", "section": "shapes" }
+      { "name": "The Hairline Rule", "body": "Region separation is a 7%-alpha line, full stop. If two areas need stronger separation, the answer is a tonal step in background, never a thicker border, a colored border, or a shadow.", "section": "shapes" },
+      { "name": "The Side-Tab Exception", "body": "The one permitted thick stroke is the rendered-markdown blockquote marker (3px left edge in Hairline color): it marks quote semantics inside prose, not region separation, and it may never leak into chrome.", "section": "shapes" }
     ],
     "dos": [
       "Do render every inline state through the one Chip primitive (The One Chip Rule) — ok, pending, danger, neutral; nothing else invents a status color.",
       "Do keep repo identity as the computed pod-marker dot, even next to file-type icons; the folder icon communicates entry type, the dot communicates repo.",
       "Do use mono for paths, refs, SHAs, branches, and commands (The Mono-for-Machines Rule), with truncation + tooltip instead of wrapping.",
       "Do show explicit loading and failure states for async and destructive operations; a failed status refresh shows an error chip, never eternal \"loading…\".",
+      "Do keep every interactive element keyboard-reachable and visibly focused: a 1px Glacier outline on :focus-visible (keyboard-only), and hover-revealed actions must also appear when their row has :focus-within — a hidden-until-hover control inside a non-focusable row is an accessibility defect.",
       "Do place destructive actions last in menus, after a Hairline separator, in Signal Red, with a confirmation that states precise consequences."
     ],
     "donts": [

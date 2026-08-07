@@ -189,7 +189,7 @@ function TabStrip({
           )}
           {tab.kind !== 'overview' && (
             <button
-              className="ml-0.5 shrink-0 rounded px-0.5 leading-none text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100"
+              className="ml-0.5 shrink-0 rounded px-0.5 leading-none text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100"
               onClick={(e) => {
                 e.stopPropagation()
                 onRequestClose(tab)

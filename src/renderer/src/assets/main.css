@@ -73,6 +73,14 @@ body {
   background: oklch(0.78 0.075 255 / 30%);
 }
 
+/* visible keyboard focus: one global Glacier hairline, keyboard-only
+   (:focus-visible never fires for mouse). Inputs override with their
+   border-brighten treatment via the existing focus:outline-none utility. */
+:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: 1px;
+}
+
 /* hairline scrollbars that match the shell */
 ::-webkit-scrollbar {
   width: 10px;
@@ -187,6 +195,7 @@ body {
   color: var(--destructive);
 }
 .md-view blockquote {
+  /* impeccable-disable-next-line side-tab: quote semantics in prose, not region separation (DESIGN.md Side-Tab Exception) */
   border-left: 3px solid var(--border);
   padding-left: 1em;
   color: var(--muted-foreground);

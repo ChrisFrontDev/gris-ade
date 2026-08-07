@@ -113,11 +113,14 @@ export function ReviewView({
             <ArrowLeft size={12} /> Back
           </span>
         </button>
-        <h2 className="text-[15px] font-semibold">
+        <h2
+          className="min-w-0 truncate text-[15px] font-semibold"
+          title={`${agentSessionId ? 'Review agent changes' : 'Review'} — ${scope.kind === 'primary' ? 'Primary checkouts' : (task?.title ?? scope.taskId)}`}
+        >
           {agentSessionId ? 'Review agent changes' : 'Review'} —{' '}
           {scope.kind === 'primary' ? 'Primary checkouts' : (task?.title ?? scope.taskId)}
         </h2>
-        <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <label className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
           <input
             type="checkbox"
             checked={showGenerated}
@@ -126,7 +129,7 @@ export function ReviewView({
           show generated agent files
         </label>
         <label
-          className="flex items-center gap-2 text-xs text-muted-foreground"
+          className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-muted-foreground"
           title="Wrap long diff lines instead of clipping them"
         >
           <input
@@ -177,6 +180,7 @@ export function ReviewView({
                       {repo.files.reduce((n, f) => n + f.additions, 0)} −
                       {repo.files.reduce((n, f) => n + f.deletions, 0)}
                     </span>
+                    <span className="flex shrink-0 items-center gap-2">
                     <button
                       className="rounded px-1 py-0.5 font-normal normal-case text-muted-foreground hover:bg-accent hover:text-foreground"
                       title="Open this checkout in source control (stage, commit, push)"
@@ -251,6 +255,7 @@ export function ReviewView({
                         onClose={() => setPickingBase(null)}
                       />
                     )}
+                    </span>
                   </h3>
                   <ul>
                     {repo.files.map((file) => {

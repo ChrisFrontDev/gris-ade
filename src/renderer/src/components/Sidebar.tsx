@@ -341,14 +341,14 @@ function WorkspaceSection({
           {workspace.name}
         </span>
         <span
-          className="ml-auto flex items-center gap-1 group-hover:hidden"
+          className="ml-auto flex items-center gap-1 group-hover:hidden group-focus-within:hidden"
           title={`${activeTasks.length > 0 ? `${plural(activeTasks.length, 'active task')} · ` : ''}${plural(workspace.repos.length, 'registered repo')}`}
         >
           {activeTasks.length > 0 && <Chip variant="neutral">{activeTasks.length}t</Chip>}
           <Chip variant="neutral">{workspace.repos.length}r</Chip>
         </span>
         <button
-          className="ml-auto hidden shrink-0 rounded px-1 py-px font-mono text-[11px] text-muted-foreground hover:bg-background/40 hover:text-foreground group-hover:inline"
+          className="ml-auto hidden shrink-0 rounded px-1 py-px font-mono text-[11px] text-muted-foreground hover:bg-background/40 hover:text-foreground group-hover:inline group-focus-within:inline"
           title="Workspace actions — settings, refresh, remove…"
           onClick={(e) => {
             e.stopPropagation()
@@ -473,7 +473,7 @@ function PrimaryGroup({
             {dirtyCount}
           </span>
         )}
-        <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
+        <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex group-focus-within:flex">
           {AGENT_CLIS.map((agent) => (
             <button
               key={agent}
@@ -511,10 +511,19 @@ function PrimaryGroup({
             return (
               <div
                 key={repo.id}
+                role="button"
+                tabIndex={0}
                 className="group flex cursor-default items-center gap-2 rounded-md px-2 py-1 hover:bg-accent"
                 onClick={() => {
                   onSelect()
                   openGitPanel(workspace.id, { repoId: repo.id })
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    onSelect()
+                    openGitPanel(workspace.id, { repoId: repo.id })
+                  }
                 }}
                 onDoubleClick={() => void onOpenTerminal(repo.id, repo.name)}
                 title={`${repo.path}\nclick: source control · double-click: terminal`}
@@ -546,7 +555,7 @@ function PrimaryGroup({
                     )}
                   />
                 )}
-                <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
+                <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex group-focus-within:flex">
                   {AGENT_CLIS.map((agent) => (
                     <button
                       key={agent}
@@ -563,7 +572,7 @@ function PrimaryGroup({
                   <span className="font-mono text-[10px] text-muted-foreground">{repo.role}</span>
                 </span>
                 <button
-                  className="hidden shrink-0 rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover:inline"
+                  className="hidden shrink-0 rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover:inline group-focus-within:inline"
                   title="Open this repo in Finder or a configured app"
                   onClick={(e) => {
                     e.stopPropagation()
@@ -615,6 +624,9 @@ function PrimaryGroup({
                 detected.map((d) => (
                   <div
                     key={d.path}
+                    role="group"
+                    tabIndex={0}
+                    title={`${d.path} — focus reveals the register action`}
                     className="group flex items-center gap-2 rounded-md px-2 py-0.5 hover:bg-accent"
                   >
                     <span className="h-2 w-2 shrink-0 rounded-full border border-muted-foreground/40" />
@@ -622,7 +634,7 @@ function PrimaryGroup({
                       {d.name}
                     </span>
                     <button
-                      className="ml-auto hidden shrink-0 rounded bg-primary px-1.5 py-px text-[10px] font-medium text-primary-foreground group-hover:inline"
+                      className="ml-auto hidden shrink-0 rounded bg-primary px-1.5 py-px text-[10px] font-medium text-primary-foreground group-hover:inline group-focus-within:inline"
                       onClick={() =>
                         void window.gris.invoke('repo:register', {
                           workspaceId: workspace.id,
@@ -693,11 +705,20 @@ function TaskNode({
   return (
     <div className="mb-0.5">
       <div
+        role="button"
+        tabIndex={0}
         className={cn(
           'group flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1',
           selected ? 'bg-accent' : 'hover:bg-accent/60'
         )}
         onClick={() => (selected ? onToggle() : onSelect())}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            if (selected) onToggle()
+            else onSelect()
+          }
+        }}
         title={`${task.title}\n${workspace.worktreesDir}/${task.slug}/\nclick: make this the working context`}
       >
         <span
@@ -724,7 +745,7 @@ function TaskNode({
         >
           {task.slug}
         </span>
-        <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex">
+        <span className="ml-auto hidden shrink-0 items-center gap-1 group-hover:flex group-focus-within:flex">
           {anyReady &&
             AGENT_CLIS.map((agent) => (
               <button

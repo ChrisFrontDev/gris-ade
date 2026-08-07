@@ -275,7 +275,7 @@ function BoardCard({ card }: { card: Card }): React.JSX.Element {
           </Chip>
         )}
         {task.status === 'active' && (
-          <span className="ml-auto flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+          <span className="ml-auto flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             <button
               className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
               title="Make this the working context"

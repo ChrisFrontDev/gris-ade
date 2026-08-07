@@ -772,7 +772,7 @@ function FileRow({
         <button
           key={a.label}
           className={cn(
-            'shrink-0 rounded px-1.5 py-0.5 text-xs opacity-0 hover:bg-accent group-hover:opacity-100',
+            'shrink-0 rounded px-1.5 py-0.5 text-xs opacity-0 hover:bg-accent group-hover:opacity-100 group-focus-within:opacity-100',
             a.danger
               ? 'text-muted-foreground hover:text-destructive'
               : 'text-muted-foreground hover:text-foreground'
@@ -1100,7 +1100,7 @@ function BranchesBody({
               </span>
               {!b.isHead && (
                 <button
-                  className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100 disabled:opacity-30"
+                  className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100 disabled:opacity-30"
                   disabled={busy || elsewhere}
                   title={
                     elsewhere
