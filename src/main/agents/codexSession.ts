@@ -18,6 +18,7 @@ interface CodexThreadRow {
   created_at_ms: number | null
   cwd: string
   title: string
+  name?: string | null
 }
 
 export interface CodexSessionDocument extends AgentStructuredTranscript {
@@ -136,7 +137,12 @@ function readThreadRows(
   let database: DatabaseSync | undefined
   try {
     database = new DatabaseSync(statePath, { readOnly: true })
-    const columns = 'id, rollout_path, created_at, created_at_ms, cwd, title'
+    const threadColumns = database.prepare('PRAGMA table_info(threads)').all() as unknown as Array<{
+      name: string
+    }>
+    const columns = `id, rollout_path, created_at, created_at_ms, cwd, title${
+      threadColumns.some((column) => column.name === 'name') ? ', name' : ''
+    }`
     const sql = providerSessionId
       ? `SELECT ${columns} FROM threads WHERE id = ?`
       : `SELECT ${columns} FROM threads WHERE cwd = ?`
@@ -148,6 +154,10 @@ function readThreadRows(
   } finally {
     database?.close()
   }
+}
+
+function comparableTitle(value: string | undefined): string {
+  return value?.replace(/\s+/g, ' ').trim().toLocaleLowerCase() ?? ''
 }
 
 function rowTimestampMs(row: CodexThreadRow): number {
@@ -260,7 +270,21 @@ export async function resolveCodexSession(
   try {
     const document = await parseCodexRollout(row.rollout_path, row.id)
     if (document.sessionId !== row.id || !sameCwd(document.cwd ?? row.cwd, locator.cwd)) return undefined
-    return { ...document, title: row.title.trim() || undefined }
+    const explicitTitle = row.name?.trim() || undefined
+    const providerTitle = row.title.trim() || undefined
+    const firstPrompt = document.messages.find((message) => message.role === 'user')?.text
+    const title = explicitTitle ?? providerTitle
+    return {
+      ...document,
+      title,
+      titleSource: explicitTitle
+        ? 'explicit'
+        : providerTitle && comparableTitle(providerTitle) === comparableTitle(firstPrompt)
+          ? 'prompt'
+          : providerTitle
+            ? 'provider'
+            : undefined
+    }
   } catch {
     return undefined
   }

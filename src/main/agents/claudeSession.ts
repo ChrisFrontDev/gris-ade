@@ -220,6 +220,7 @@ async function parseClaudeSession(path: string): Promise<ClaudeSessionDocument> 
     provider: 'claude',
     sessionId,
     title,
+    titleSource: title ? 'provider' : undefined,
     messages,
     cwd,
     startedAt,

@@ -1,6 +1,10 @@
 import { app, BrowserWindow } from 'electron'
 import { flushAllTranscriptsSync, pruneHistory } from './agents/history'
 import { startPendingOpsWatcher } from './agents/pendingOps'
+import {
+  configureSessionTitleGenerator,
+  generateSessionTitleWithCodex
+} from './agents/sessionTitle'
 import { registerGitAudit } from './git/auditBridge'
 import { registerIpcHandlers } from './ipc'
 import { flushPersist, loadPersistedState, schedulePersist } from './persistence'
@@ -21,6 +25,7 @@ async function main(): Promise<void> {
 
   replaceState(await loadPersistedState())
   onPersist(schedulePersist)
+  configureSessionTitleGenerator(generateSessionTitleWithCodex)
   registerIpcHandlers()
   registerGitAudit()
   void startPendingOpsWatcher()

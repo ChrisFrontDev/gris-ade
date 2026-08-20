@@ -18,6 +18,7 @@ import {
   recordSessionRelocation,
   recordSessionStart
 } from '../../src/main/agents/history'
+import { configureSessionTitleGenerator } from '../../src/main/agents/sessionTitle'
 
 const historyRoot = join(tmpdir(), `gris-history-test-${randomUUID()}`)
 const indexFile = join(historyRoot, 'sessions', 'index.jsonl')
@@ -48,6 +49,7 @@ describe('agent session history', () => {
 
   beforeEach(() => {
     replaceState(structuredClone(INITIAL_APP_STATE))
+    configureSessionTitleGenerator(undefined)
   })
 
   it('folds start + exit into one exited entry', async () => {
@@ -312,6 +314,11 @@ describe('agent session history', () => {
         )
       database.close()
 
+      configureSessionTitleGenerator(async ({ firstPrompt }) => {
+        expect(firstPrompt).toBe('qual é o seu modelo ?')
+        return 'Identify Current Model'
+      })
+
       await recordSessionStart({
         ...makeRecord(id, startedAt),
         agent: 'codex',
@@ -324,16 +331,19 @@ describe('agent session history', () => {
       const entry = (await listSessionHistory(1000)).find((session) => session.id === id)
       expect(entry).toMatchObject({
         providerSessionId,
-        structuredTitle: 'qual é o seu modelo ?',
+        structuredTitle: 'Identify Current Model',
+        structuredTitleSource: 'generated',
         messageCount: 2,
         hasStructuredTranscript: true,
         preview: 'Agent: Sou o Codex, baseado no GPT‑5.'
       })
+      configureSessionTitleGenerator(undefined)
       const transcript = await readTranscript(id)
       expect(transcript.structured).toMatchObject({
         provider: 'codex',
         sessionId: providerSessionId,
-        title: 'qual é o seu modelo ?'
+        title: 'Identify Current Model',
+        titleSource: 'generated'
       })
     } finally {
       if (previousHome === undefined) delete process.env.CODEX_HOME

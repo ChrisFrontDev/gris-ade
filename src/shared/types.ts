@@ -331,6 +331,8 @@ export interface AgentSessionHistoryEntry extends AgentSessionRecord {
   preview?: string
   /** Provider-native conversation title (for example Claude ai-title or Codex thread title). */
   structuredTitle?: string
+  /** Provenance used to keep explicit/provider titles ahead of generated or prompt fallbacks. */
+  structuredTitleSource?: AgentStructuredTitleSource
   /** Count of structured user/assistant text messages. */
   messageCount?: number
   hasStructuredTranscript?: boolean
@@ -343,10 +345,13 @@ export interface AgentTranscriptMessage {
   timestamp?: string
 }
 
+export type AgentStructuredTitleSource = 'explicit' | 'provider' | 'generated' | 'prompt'
+
 export interface AgentStructuredTranscript {
   provider: 'claude' | 'codex'
   sessionId: string
   title?: string
+  titleSource?: AgentStructuredTitleSource
   messages: AgentTranscriptMessage[]
 }
 

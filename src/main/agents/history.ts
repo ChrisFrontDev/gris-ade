@@ -23,6 +23,7 @@ import {
   resolveCodexSession,
   type CodexSessionDocument
 } from './codexSession'
+import { enrichSessionTitle } from './sessionTitle'
 import { pruneAgentCheckpoints } from './checkpoint'
 import { transcriptPreview } from './transcriptSummary'
 
@@ -49,6 +50,7 @@ type StructuredHistoryMetadata = Pick<
   AgentSessionHistoryEntry,
   | 'providerSessionId'
   | 'structuredTitle'
+  | 'structuredTitleSource'
   | 'messageCount'
   | 'hasStructuredTranscript'
   | 'preview'
@@ -56,6 +58,13 @@ type StructuredHistoryMetadata = Pick<
 
 type FoldedSession = AgentSessionRecord &
   Partial<StructuredHistoryMetadata> & { outputLines?: number }
+
+const TITLE_SOURCE_RANK = {
+  prompt: 0,
+  generated: 1,
+  provider: 2,
+  explicit: 3
+} as const
 
 export interface AgentSessionRelocation {
   scope: AgentScope
@@ -318,6 +327,21 @@ function sessionCwd(session: AgentSessionRecord): string | undefined {
   return task.effectiveRootPath
 }
 
+function withDurableStructuredTitle<T extends ClaudeSessionDocument | CodexSessionDocument>(
+  session: FoldedSession,
+  document: T
+): T {
+  const durableSource = session.structuredTitleSource
+  if (!session.structuredTitle || !durableSource) return document
+  const documentRank = document.titleSource ? TITLE_SOURCE_RANK[document.titleSource] : -1
+  if (TITLE_SOURCE_RANK[durableSource] < documentRank) return document
+  return {
+    ...document,
+    title: session.structuredTitle,
+    titleSource: durableSource
+  }
+}
+
 async function structuredTranscriptFor(
   session: FoldedSession,
   rawContent: string
@@ -330,8 +354,12 @@ async function structuredTranscriptFor(
       startedAt: session.startedAt,
       providerSessionId
     })
-    if (!document || providerSessionId) return document
-    return claudeSessionMatchesTerminal(document, rawContent) ? document : undefined
+    if (!document) return undefined
+    const titledDocument = withDurableStructuredTitle(session, document)
+    if (providerSessionId) return enrichSessionTitle(titledDocument)
+    return claudeSessionMatchesTerminal(document, rawContent)
+      ? enrichSessionTitle(titledDocument)
+      : undefined
   }
   if (session.agent === 'codex') {
     const document = await resolveCodexSession({
@@ -339,8 +367,12 @@ async function structuredTranscriptFor(
       startedAt: session.startedAt,
       providerSessionId: session.providerSessionId
     })
-    if (!document || session.providerSessionId) return document
-    return codexSessionMatchesTerminal(document, rawContent) ? document : undefined
+    if (!document) return undefined
+    const titledDocument = withDurableStructuredTitle(session, document)
+    if (session.providerSessionId) return enrichSessionTitle(titledDocument)
+    return codexSessionMatchesTerminal(document, rawContent)
+      ? enrichSessionTitle(titledDocument)
+      : undefined
   }
   return undefined
 }
@@ -351,6 +383,7 @@ function structuredMetadata(
   return {
     providerSessionId: document.sessionId,
     structuredTitle: document.title,
+    structuredTitleSource: document.titleSource,
     messageCount: document.messages.length,
     hasStructuredTranscript: document.messages.length > 0,
     preview: document.preview
@@ -365,6 +398,7 @@ function sharedStructuredTranscript(
     provider: document.provider,
     sessionId: document.sessionId,
     title: document.title,
+    titleSource: document.titleSource,
     messages: document.messages
   }
 }
@@ -401,7 +435,9 @@ export async function listSessionHistory(limit = 100): Promise<AgentSessionHisto
       !rec.providerSessionId ||
       rec.messageCount === undefined ||
       rec.hasStructuredTranscript === undefined ||
-      (!rec.structuredTitle && !rec.preview)
+      (!rec.structuredTitle && !rec.preview) ||
+      (rec.agent === 'codex' &&
+        (rec.structuredTitleSource === undefined || rec.structuredTitleSource === 'prompt'))
     const structured = needsStructuredRefresh
       ? await structuredTranscriptFor(rec, rawTail)
       : undefined
@@ -416,6 +452,7 @@ export async function listSessionHistory(limit = 100): Promise<AgentSessionHisto
       outputLines: rec.outputLines ?? bufferedOutputLines(buffers.get(rec.id)),
       providerSessionId: metadata?.providerSessionId ?? rec.providerSessionId,
       structuredTitle: metadata?.structuredTitle ?? rec.structuredTitle,
+      structuredTitleSource: metadata?.structuredTitleSource ?? rec.structuredTitleSource,
       messageCount: metadata?.messageCount ?? rec.messageCount,
       hasStructuredTranscript,
       preview: metadata?.preview ?? rec.preview ?? rawPreview
@@ -498,6 +535,7 @@ export async function pruneHistory(keep = MAX_SESSIONS): Promise<void> {
         outputLines,
         providerSessionId,
         structuredTitle,
+        structuredTitleSource,
         messageCount,
         hasStructuredTranscript,
         preview,
@@ -506,6 +544,7 @@ export async function pruneHistory(keep = MAX_SESSIONS): Promise<void> {
       const metadata: Partial<StructuredHistoryMetadata> = {
         providerSessionId,
         structuredTitle,
+        structuredTitleSource,
         messageCount,
         hasStructuredTranscript,
         preview

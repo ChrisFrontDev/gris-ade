@@ -100,12 +100,67 @@ describe('Codex structured sessions', () => {
       provider: 'codex',
       sessionId,
       title: 'Identify current model',
+      titleSource: 'provider',
       preview: 'Agent: Sou o Codex, baseado no GPT‑5.'
     })
     expect(session?.messages).toEqual([
       expect.objectContaining({ role: 'user', text: 'qual é o seu modelo ?' }),
       expect.objectContaining({ role: 'assistant', text: 'Sou o Codex, baseado no GPT‑5.' })
     ])
+  })
+
+  it('prefers an explicit Codex thread name over the prompt-derived fallback', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gris-codex-state-'))
+    const cwd = '/tmp/gris/codex-named-worktree'
+    const sessionId = randomUUID()
+    const startedAt = '2026-08-20T10:55:42.387Z'
+    const firstPrompt = 'can i have more than 1 cli terminals and can you orchestrate agents?'
+    const { statePath } = await fixture(root, cwd, sessionId, startedAt, firstPrompt, [
+      {
+        timestamp: startedAt,
+        type: 'event_msg',
+        payload: { type: 'user_message', message: firstPrompt }
+      }
+    ])
+    const database = new DatabaseSync(statePath)
+    database.exec('ALTER TABLE threads ADD COLUMN name TEXT')
+    database.prepare('UPDATE threads SET name = ? WHERE id = ?').run(
+      'Multi-Agent CLI Orchestration',
+      sessionId
+    )
+    database.close()
+
+    const session = await resolveCodexSession(
+      { cwd, startedAt, providerSessionId: sessionId },
+      { statePath }
+    )
+
+    expect(session).toMatchObject({
+      title: 'Multi-Agent CLI Orchestration',
+      titleSource: 'explicit'
+    })
+  })
+
+  it('marks a native Codex title copied from the first prompt as a fallback', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gris-codex-state-'))
+    const cwd = '/tmp/gris/codex-prompt-title-worktree'
+    const sessionId = randomUUID()
+    const startedAt = '2026-08-20T10:55:42.387Z'
+    const firstPrompt = 'Can I orchestrate multiple Codex agents?'
+    const { statePath } = await fixture(root, cwd, sessionId, startedAt, firstPrompt, [
+      {
+        timestamp: startedAt,
+        type: 'event_msg',
+        payload: { type: 'user_message', message: firstPrompt }
+      }
+    ])
+
+    const session = await resolveCodexSession(
+      { cwd, startedAt, providerSessionId: sessionId },
+      { statePath }
+    )
+
+    expect(session).toMatchObject({ title: firstPrompt, titleSource: 'prompt' })
   })
 
   it('reads Codex 0.148 item-completed messages without duplicating response items', async () => {
