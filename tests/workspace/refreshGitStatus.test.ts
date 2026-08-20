@@ -33,7 +33,7 @@ function workspace(repos: RepositoryRecord[]): WorkspaceRoot {
     id: 'ws',
     path: dir,
     name: 'ws',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: join(dir, 'worktrees'),
     repos,
     tasks: [],
     detectedUnregistered: [],

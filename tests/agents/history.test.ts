@@ -261,12 +261,27 @@ describe('agent session history', () => {
           JSON.stringify({
             timestamp: '2026-07-10T17:04:08.309Z',
             type: 'event_msg',
-            payload: { type: 'user_message', message: 'qual é o seu modelo ?' }
+            payload: {
+              type: 'item_completed',
+              item: {
+                type: 'UserMessage',
+                id: 'codex-user-message',
+                content: [{ type: 'text', text: 'qual é o seu modelo ?' }]
+              }
+            }
           }),
           JSON.stringify({
             timestamp: '2026-07-10T17:04:10.708Z',
             type: 'event_msg',
-            payload: { type: 'agent_message', message: 'Sou o Codex, baseado no GPT‑5.' }
+            payload: {
+              type: 'item_completed',
+              item: {
+                type: 'AgentMessage',
+                id: 'codex-agent-message',
+                content: [{ type: 'Text', text: 'Sou o Codex, baseado no GPT‑5.' }],
+                phase: 'final_answer'
+              }
+            }
           })
         ].join('\n') + '\n',
         'utf8'

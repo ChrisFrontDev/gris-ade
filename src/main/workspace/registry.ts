@@ -10,8 +10,13 @@ import type {
 import { getRemoteUrl, isGitRepo } from '../git/exec'
 import { getRepoStatus } from '../git/status'
 import { getState, update } from '../store'
-import { DEFAULT_BASE_BRANCH, DEFAULT_WORKTREES_DIR, readWorkspaceConfig } from './config'
+import { DEFAULT_BASE_BRANCH, readWorkspaceConfig } from './config'
 import { discoverRepos } from './discovery'
+import {
+  recommendedWorktreesRootPath,
+  resolveConfiguredWorktreesRootPath,
+  validateWorktreesRootPath
+} from './worktreeLocation'
 
 /**
  * Workspace and repository registration. Discovery fills suggestion lists;
@@ -29,14 +34,14 @@ export async function addWorkspace(path: string): Promise<string> {
   }
 
   const config = await readWorkspaceConfig(path)
-  const worktreesDir = config?.worktreesDir ?? DEFAULT_WORKTREES_DIR
-  const discovery = await discoverRepos(path, worktreesDir)
+  const worktreesRootPath = resolveConfiguredWorktreesRootPath(path, config?.worktreesDir)
+  const discovery = await discoverRepos(path, worktreesRootPath)
 
   const workspace: WorkspaceRoot = {
     id: randomUUID(),
     path,
     name: config?.name ?? basename(path),
-    worktreesDir,
+    worktreesRootPath,
     repos: [],
     tasks: [],
     detectedUnregistered: discovery.detected,
@@ -52,7 +57,7 @@ export async function addWorkspace(path: string): Promise<string> {
 
 export async function refreshWorkspace(workspaceId: string): Promise<void> {
   const workspace = mustGetWorkspace(workspaceId)
-  const discovery = await discoverRepos(workspace.path, workspace.worktreesDir)
+  const discovery = await discoverRepos(workspace.path, workspace.worktreesRootPath)
   const registeredPaths = new Set(workspace.repos.map((r) => r.path))
   const detected = discovery.detected.filter((d) => !registeredPaths.has(d.path))
 
@@ -66,6 +71,25 @@ export async function refreshWorkspace(workspaceId: string): Promise<void> {
     })
   })
   await refreshGitStatus(workspaceId)
+}
+
+/** Change only the parent used by future tasks; existing task paths stay recorded in-place. */
+export async function setWorktreesRootPath(
+  workspaceId: string,
+  candidatePath: string
+): Promise<string> {
+  const workspace = mustGetWorkspace(workspaceId)
+  const validated = await validateWorktreesRootPath(workspace, candidatePath)
+  update((draft) => {
+    const ws = draft.workspaces.find((candidate) => candidate.id === workspaceId)
+    if (ws) ws.worktreesRootPath = validated.rootPath
+  })
+  return validated.rootPath
+}
+
+export async function useRecommendedWorktreesRootPath(workspaceId: string): Promise<string> {
+  const workspace = mustGetWorkspace(workspaceId)
+  return setWorktreesRootPath(workspaceId, recommendedWorktreesRootPath(workspace.path))
 }
 
 export async function registerRepo(

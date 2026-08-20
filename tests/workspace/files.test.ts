@@ -3,7 +3,11 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getState, replaceState } from '../../src/main/store'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
-import { addWorkspace, registerRepo } from '../../src/main/workspace/registry'
+import {
+  addWorkspace,
+  registerRepo,
+  setWorktreesRootPath
+} from '../../src/main/workspace/registry'
 import { createTask } from '../../src/main/tasks/tasks'
 import { listDir } from '../../src/main/workspace/files'
 import { nearestGitDir } from '../../src/main/workspace/ownership'
@@ -66,6 +70,7 @@ describe('listDir over task worktrees', () => {
     // worktrees/, which the primary checkout gitignores — its files must
     // still be evaluated inside the worktree, where they are not ignored
     const rootRepoId = await registerRepo(workspaceId, fixture.root, 'root')
+    await setWorktreesRootPath(workspaceId, join(fixture.root, 'worktrees'))
     const taskId = await createTask(workspaceId, 'Root files', 'root-files', [
       { repoId: rootRepoId, branch: 'task/root-files', baseRef: 'main', action: 'create' }
     ])
@@ -81,7 +86,8 @@ describe('listDir over task worktrees', () => {
   })
 
   it('flags worktree roots as repo roots with the owning repo', async () => {
-    const parent = join(fixture.root, 'worktrees', 'files-test')
+    const task = workspace().tasks.find((candidate) => candidate.slug === 'files-test')!
+    const parent = task.worktreeSetPath!
     const entries = await listDir(workspace(), parent)
     const wtRoot = entries.find((e) => e.path === worktreePath)
     expect(wtRoot?.isRepoRoot).toBe(true)

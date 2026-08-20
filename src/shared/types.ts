@@ -71,7 +71,7 @@ export type WorktreeOrigin = 'created' | 'attached'
 export interface WorktreeRecord {
   id: string
   repoId: string
-  /** absolute path: <workspaceRoot>/<worktreesDir>/<taskSlug>/<repoName> */
+  /** Absolute path beneath the task's recorded worktreeSetPath. */
   path: string
   branch: string
   /** the ref this worktree's branch was created from — review diffs compare
@@ -135,6 +135,9 @@ export interface TaskRecord {
   /** repoId → scope; repos absent from the map were not part of the task at all */
   repoScopes: Record<string, RepoScope>
   worktrees: WorktreeRecord[]
+  /** Absolute directory allocated to this task's linked worktree set.
+   * Optional only for persisted records created before external roots existed. */
+  worktreeSetPath?: string
   /** root repo's task worktree when the root repo is in scope, else the workspace root path */
   effectiveRootPath: string
   createdAt: string
@@ -152,8 +155,8 @@ export interface WorkspaceRoot {
   /** absolute path of the workspace folder */
   path: string
   name: string
-  /** relative to path; from .worktree-manager.json worktrees_dir, default 'worktrees' */
-  worktreesDir: string
+  /** Absolute parent for newly created task worktree sets. */
+  worktreesRootPath: string
   /** RepositoryRecord id when the workspace root is itself a registered repo */
   rootRepoId?: string
   repos: RepositoryRecord[]
@@ -166,6 +169,16 @@ export interface WorkspaceRoot {
   /** Most recently selected active task. Retained when switching to Primary
    *  so the context-toggle shortcut can return to it. */
   lastTaskId?: string
+}
+
+/** Live placement/safety result returned with task creation preflight. */
+export interface WorktreesRootStatus {
+  rootPath: string
+  location: 'external' | 'workspace'
+  requiresExclusion: boolean
+  excluded: boolean
+  ready: boolean
+  error?: string
 }
 
 /** Live git state for one repo. Never persisted — always re-derived from git. */

@@ -9,7 +9,7 @@ function makeWorkspace(): WorkspaceRoot {
     id: 'ws1',
     path: '/ws',
     name: 'ws',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: '/ws/worktrees',
     repos: [],
     tasks: [
       {

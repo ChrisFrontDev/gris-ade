@@ -60,6 +60,16 @@ function stringField(record: Record<string, unknown> | undefined, key: string): 
   return typeof value === 'string' && value.trim() ? value : undefined
 }
 
+function textContent(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined
+  const text = value
+    .map((block) => stringField(recordObject(block), 'text'))
+    .filter((part): part is string => part !== undefined)
+    .join('\n')
+    .trim()
+  return text || undefined
+}
+
 function previewFor(messages: AgentTranscriptMessage[]): string | undefined {
   const message = messages.findLast((candidate) => candidate.role === 'assistant') ?? messages.at(-1)
   if (!message) return undefined
@@ -196,15 +206,27 @@ async function parseCodexRollout(
     }
     if (record.type !== 'event_msg') continue
     const payloadType = stringField(payload, 'type')
-    if (payloadType !== 'user_message' && payloadType !== 'agent_message') continue
-    const text = stringField(payload, 'message')
+    const completedItem = payloadType === 'item_completed' ? recordObject(payload?.item) : undefined
+    const completedItemType = stringField(completedItem, 'type')
+    const role =
+      payloadType === 'agent_message' || completedItemType === 'AgentMessage'
+        ? 'assistant'
+        : payloadType === 'user_message' || completedItemType === 'UserMessage'
+          ? 'user'
+          : undefined
+    if (!role) continue
+    const text =
+      payloadType === 'item_completed'
+        ? textContent(completedItem?.content)
+        : stringField(payload, 'message')
     if (!text) continue
     messages.push({
-      id: `${payloadType}:${sequence++}`,
-      role: payloadType === 'agent_message' ? 'assistant' : 'user',
+      id: stringField(completedItem, 'id') ?? `${payloadType}:${sequence}`,
+      role,
       text,
       timestamp: stringField(record, 'timestamp')
     })
+    sequence += 1
   }
 
   const value: Omit<CodexSessionDocument, 'title'> = {

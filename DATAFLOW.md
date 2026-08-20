@@ -18,7 +18,8 @@ This document describes the authoritative path for user actions and background u
 Add workspace UI
   → workspace:pickAndAdd / workspace:add
   → registry.addWorkspace
-  → read workspace config + discover Git repositories
+  → resolve explicit worktrees_dir, or default to <workspace-parent>/worktrees/<workspace-name>
+  → discover Git repositories
   → store WorkspaceRoot and activate it
   → push:state
   → Sidebar/WorkspaceView render discoveries
@@ -28,11 +29,13 @@ Discovery does not authorize repository operations. `repo:register` validates th
 
 `workspace:refresh` reruns discovery, preserves duplicate resolutions, refreshes registered primary and active-worktree Git status, then broadcasts the new snapshot.
 
+Changing the future-task location calls `workspace:chooseWorktreesRoot` or `workspace:useRecommendedWorktreesRoot`. Main resolves symlinks through the nearest existing ancestor, verifies writability, rejects protected repository/worktree overlaps, and persists the absolute `worktreesRootPath`. Existing tasks and `WorktreeRecord.path` values are unchanged.
+
 ## Task creation and effective root
 
 1. Task Wizard calls `task:plan` with the task slug and selected repository IDs.
-2. Main checks branch/path collisions, worktree-directory exclusion, and whether existing paths are attachable worktrees.
-3. After confirmation, `task:create` stores the task and creates or attaches each repository worktree.
+2. Main validates the configured root, checks branch/path collisions, conditionally checks exclusion for an in-workspace root, and identifies attachable existing worktrees. External roots do not require an ignore rule.
+3. After confirmation, `task:create` persists the task's absolute `worktreeSetPath` and creates or attaches each repository worktree.
 4. Created worktrees use a new or selected existing branch. Attached worktrees point at externally managed paths and are marked `origin: attached`.
 5. If the root repository is in scope, its ready worktree becomes `effectiveRootPath`; child repository worktrees preserve their workspace-relative paths beneath it.
 6. Main refreshes Git status and broadcasts the task/worktree records.
@@ -44,7 +47,7 @@ Partial setup failures remain recorded so successful worktrees stay usable and f
 
 Clicking a task or primary group calls `task:setActive`. Main stores `activeWorkspaceId`/`activeTaskId`. Before paint, App mirrors that context into `uiStore`. The store snapshots the departing context's grid, pane sizes, tab assignments, per-pane active tabs, focus, and maximization, then restores or initializes the destination layout. Primary is a separate context from every task, and identical task IDs in different workspaces remain separate because the workspace ID is part of the key.
 
-Selecting a task also records that workspace's `lastTaskId`; selecting Primary intentionally leaves it intact. `Cmd/Ctrl+Shift+P` calls `task:togglePrimaryLast`: an active task moves to Primary, while Primary returns to the remembered task only when it remains active. Task creation and Primary-to-worktree promotion also seed `lastTaskId`; cleanup clears it when the remembered task becomes cleaned. Workspace settings persist `last context` or `Primary` through `workspace:setStartupContext` without changing the current context immediately.
+Selecting a task also records that workspace's `lastTaskId`; selecting Primary intentionally leaves it intact. `Cmd/Ctrl+Shift+P` calls `task:togglePrimaryLast`: an active task moves to Primary, while Primary returns to the remembered task only when it remains active. Task creation and Primary-to-worktree promotion also seed `lastTaskId`; cleanup clears it when the remembered task becomes cleaned. Workspace settings persist `last context` or `Primary` through `workspace:setStartupContext` without changing the current context immediately. The worktree-root preference likewise changes only future task allocation; existing contexts stay bound to recorded paths.
 
 App keeps every visited context grid mounted in a stable keyed wrapper. Inactive wrappers are invisible and ignore pointer events, but retain their dimensions; xterm, Monaco, and webview children therefore keep runtime state without resizing PTYs to zero. Overview, review, mission, transcript, diff, and board surfaces render only in the active context.
 
@@ -203,7 +206,7 @@ Gris Codex session + launch CWD/time + raw PTY tail
   → resolve exact thread ID, or nearest thread with the same CWD/start time
   → for time-only matches, require rollout conversation text in this PTY capture
   → read native thread title + rollout_path from the threads row
-  → parse only event_msg user_message/agent_message records from rollout JSONL
+  → parse legacy event_msg user_message/agent_message records and 0.148+ item_completed UserMessage/AgentMessage records from rollout JSONL
   → expose/persist provider ID, title, message count, latest assistant preview
 ```
 
@@ -215,7 +218,7 @@ Every row favors the provider-generated title, then an explicit launch title, th
 
 For checkpointed sessions, `Review this agent's changes` restores the stored context and opens a session-specific Review tab. `diff:agent` re-resolves every recorded `GitTarget`, compares the current checkout with its launch commit plus dirty-file snapshots, and removes files whose content is unchanged from launch. `diff:agentFile` returns the launch-time and current contents. Each resumed launch receives a new checkpoint, so its review is scoped to that managed run. Legacy sessions without checkpoint metadata keep history, transcript, and resume support but disable agent-specific review.
 
-Completed checkpointed Primary sessions with a provider-native ID expose `Move to worktree`. The confirmation dialog calls `agent:moveToWorktreePlan` for fresh status, branch, base, exclusion, collision, and checkout checks. Dirty, running, detached, legacy, already-task-scoped, base-branch-work, and unavailable-identity cases are informational blockers; Gris never commits, stashes, resets, or deletes to make them eligible.
+Completed checkpointed Primary sessions with a provider-native ID expose `Move to worktree`. The confirmation dialog calls `agent:moveToWorktreePlan` for fresh status, branch, base, worktree-root safety/exclusion, collision, and checkout checks. Dirty, running, detached, legacy, already-task-scoped, base-branch-work, and unavailable-identity cases are informational blockers; Gris never commits, stashes, resets, or deletes to make them eligible.
 
 On confirmation, `agent:moveToWorktree` revalidates each checkout under its repository lock, switches Primary from the working branch to the configured base, creates existing-branch worktrees in the standard task topology, and records a ready task. Any pre-commit setup failure removes created worktrees deepest-first and switches Primary back to its original branches. Success appends a durable session-relocation event, remaps launch-checkpoint targets to the new worktrees, retains the provider session ID, selects the task context, and makes later resume/review actions operate there.
 
@@ -251,7 +254,7 @@ Opening the task ellipsis renders `TaskActionsMenu` inside the shared `OpenInMen
 7. Attached entries are removed from Gris ADE state only; their directories and Git worktree registrations remain untouched.
 8. Created entries are removed through `git worktree remove --force`. The force flag is safe only because live planning plus explicit decisions are the policy gate; generated untracked files would otherwise make clean worktrees appear non-removable.
 9. A parent worktree is not deleted while a skipped, detached, or failed nested child remains inside it.
-10. Removed worktree records and transient status are cleared. If none remain, the task becomes `cleaned`, an active task context is cleared, and the empty task directory is removed.
+10. Removed worktree records and transient status are cleared. If none remain, the task becomes `cleaned`, an active task context is cleared, and only that task's recorded empty `worktreeSetPath` is removed. The workspace's current future-task preference is not consulted.
 11. Git status refresh broadcasts the final state, causing the cleaned task to leave the active sidebar list.
 
 If execution fails, the menu shows the main-process error and allows a new two-step attempt. Task branches are preserved by this shortcut. The full `CleanupDialog` remains available for per-worktree choices and optional branch deletion.
@@ -267,6 +270,6 @@ Both use inline two-click confirmation, but their explanatory copy must keep thi
 
 ## Persistence boundaries
 
-Persisted: workspace/repository registration, tasks/worktrees, summary-only task delivery checks and confirmed heads, configuration, active IDs, duplicate resolutions, Open-in targets, and other durable product records.
+Persisted: workspace/repository registration, absolute future-task `worktreesRootPath`, per-task `worktreeSetPath`, tasks/worktrees, summary-only task delivery checks and confirmed heads, configuration, active IDs, duplicate resolutions, Open-in targets, and other durable product records. Legacy relative roots are normalized during load without relocating worktrees.
 
 Re-derived/transient: primary/worktree Git status and per-repo status-refresh errors, live agent sessions, pending remote operations, usage, violations, and recent command/test results. These fields are cleared during both load and persisted snapshot creation so stale operational state cannot survive a restart.

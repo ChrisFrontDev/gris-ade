@@ -28,7 +28,7 @@ describe('agent launch checkpoints', () => {
       id: 'checkpoint-workspace',
       path: fixture.root,
       name: 'checkpoint',
-      worktreesDir: 'worktrees',
+      worktreesRootPath: join(fixture.root, 'worktrees'),
       repos: [repoRecord('repo-a', repoPath)],
       tasks: [],
       detectedUnregistered: [],

@@ -12,7 +12,7 @@ function workspace(path: string): WorkspaceRoot {
     id: 'ws',
     path,
     name: 'fixture',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: join(path, 'worktrees'),
     repos: [],
     tasks: [],
     detectedUnregistered: [],

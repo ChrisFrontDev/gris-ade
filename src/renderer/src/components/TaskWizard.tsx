@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { RepoTaskAction, RepoTaskPlan, RepoTaskSpec, WorkspaceRoot } from '@shared/types'
+import type {
+  RepoTaskAction,
+  RepoTaskPlan,
+  RepoTaskSpec,
+  WorkspaceRoot,
+  WorktreesRootStatus
+} from '@shared/types'
 
 interface RepoOverride {
   branch?: string
@@ -32,7 +38,7 @@ export function TaskWizard({
   const [slug, setSlug] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [plan, setPlan] = useState<RepoTaskPlan[] | null>(null)
-  const [excluded, setExcluded] = useState(true)
+  const [worktreesRoot, setWorktreesRoot] = useState<WorktreesRootStatus | null>(null)
   const [overrides, setOverrides] = useState<Record<string, RepoOverride>>({})
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -50,6 +56,7 @@ export function TaskWizard({
   const refreshPlan = useCallback(async (): Promise<void> => {
     if (!effectiveSlug || selected.size === 0) {
       setPlan(null)
+      setWorktreesRoot(null)
       return
     }
     const result = await window.gris.invoke('task:plan', {
@@ -58,7 +65,7 @@ export function TaskWizard({
       repoIds: [...selected]
     })
     setPlan(result.repos)
-    setExcluded(result.worktreesDirExcluded)
+    setWorktreesRoot(result.worktreesRoot)
   }, [workspace.id, effectiveSlug, selected])
 
   useEffect(() => {
@@ -145,11 +152,17 @@ export function TaskWizard({
           </label>
         </div>
 
-        {!excluded && (
+        {worktreesRoot?.error && (
+          <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+            {worktreesRoot.error}
+          </p>
+        )}
+
+        {worktreesRoot?.requiresExclusion && !worktreesRoot.excluded && (
           <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
             <p className="mb-2">
               <span className="font-semibold text-amber-500">
-                '{workspace.worktreesDir}/' is not excluded
+                '{worktreesRoot.rootPath}' is not excluded
               </span>{' '}
               from the root repo's version control. Worktrees cannot be created until it is.
             </p>
@@ -160,7 +173,7 @@ export function TaskWizard({
                   className="rounded border border-border px-2 py-1 hover:bg-accent"
                   onClick={() =>
                     void window.gris
-                      .invoke('task:excludeWorktreesDir', { workspaceId: workspace.id, mode })
+                      .invoke('task:excludeWorktreesRoot', { workspaceId: workspace.id, mode })
                       .then(refreshPlan)
                   }
                 >
@@ -306,7 +319,7 @@ export function TaskWizard({
           </button>
           <button
             className="rounded-md bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={!specs || !excluded || creating || !effectiveSlug}
+            disabled={!specs || !worktreesRoot?.ready || creating || !effectiveSlug}
             onClick={() => void create()}
           >
             {creating

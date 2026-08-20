@@ -83,27 +83,32 @@ As an engineer using an AI development environment, I want to start one task tha
 Users can add multiple explicit `RepositoryRecord`s to a single AI task workspace. Repository discovery can suggest candidates, but it must not silently register or edit detected repos.
 
 2. Coordinated Worktree Creation  
-The ADE can create one worktree per selected repo for a task. Worktree parent directory must be configurable. For workspaces like `monu-projects`, the ADE should support config shaped like `.worktree-manager.json` with `worktrees_dir`.
+The ADE can create one worktree per selected repo for a task. The absolute parent used by future tasks is configurable in the workspace UI. For workspaces like `monu-projects`, the ADE also supports `.worktree-manager.json` with `worktrees_dir`; relative values resolve from the original workspace and absolute values remain absolute.
 
 Example:
 
 ```text
 task: add-sso-login
-worktree parent: worktrees/add-sso-login
+workspace: /Users/christiansantos/Developer/personal/monu/monu-projects
+worktree root: /Users/christiansantos/Developer/personal/monu/worktrees/monu-projects
+worktree parent: /Users/christiansantos/Developer/personal/monu/worktrees/monu-projects/add-sso-login
 repos:
-  monu-projects             -> worktrees/add-sso-login/monu-projects             -> branch task/add-sso-login
-  debt-tracker-monu         -> worktrees/add-sso-login/debt-tracker-monu         -> branch task/add-sso-login
-  monucpfcheck              -> worktrees/add-sso-login/monucpfcheck              -> branch task/add-sso-login
-  influencer-program-web    -> worktrees/add-sso-login/influencer-program-web    -> branch task/add-sso-login
-  cdc-scp-api               -> worktrees/add-sso-login/cdc-scp-api               -> branch task/add-sso-login
+  monu-projects             -> .../add-sso-login/monu-projects             -> branch task/add-sso-login
+  debt-tracker-monu         -> .../add-sso-login/debt-tracker-monu         -> branch task/add-sso-login
+  monucpfcheck              -> .../add-sso-login/monucpfcheck              -> branch task/add-sso-login
+  influencer-program-web    -> .../add-sso-login/influencer-program-web    -> branch task/add-sso-login
+  cdc-scp-api               -> .../add-sso-login/cdc-scp-api               -> branch task/add-sso-login
 ```
 
-When the workspace root is itself a registered repo, the following rules resolve the circularity of hosting worktrees inside a repo checkout:
+Worktree location rules:
 
-- `worktrees_dir` must be excluded from the root repo's version control (via `.gitignore` or `.git/info/exclude`). The ADE verifies this at setup and offers to add the exclusion.
+- Without explicit configuration, the root defaults to the workspace-namespaced sibling `<workspace-parent>/worktrees/<workspace-name>/`.
+- Changing the root affects future tasks only. Every task records its own set directory, and existing worktrees are never relocated implicitly.
+- A custom root inside the workspace remains supported, but it must be excluded from the containing root repo's version control (via `.gitignore` or `.git/info/exclude`). The ADE verifies this at setup and offers to add the exclusion. External roots require no ignore mutation.
+- The ADE rejects locations that equal or contain the workspace, overlap registered repositories or existing task worktrees, resolve through symlinks into protected roots, or have no writable existing ancestor.
 - If the root repo is in scope for a task, its task worktree becomes the **effective root** for that task: root-file edits and root orchestration commands run from the root repo's task worktree, not the original checkout.
 - If the root repo is out of scope, root orchestration commands run from the original `WorkspaceRoot` checkout.
-- Worktree directories are only ever created under the original `WorkspaceRoot`'s `worktrees_dir`; the ADE never nests a `worktrees_dir` inside a task worktree.
+- Worktree paths are always derived from the workspace's configured absolute root, never from a task worktree.
 
 3. Per-Repo Git State  
 The UI must show branch, worktree path, dirty status, staged files, untracked files, and HEAD state per repo.
@@ -136,9 +141,9 @@ The workspace should include a repo/worktree table:
 
 ```text
 Repo                    Path                  Remote                    Role       Scope         Worktree                                 Branch              Status      Tests
-monu-projects           .                     ChrisFrontDev/cdc-root    root       in scope      worktrees/add-sso-login/monu-projects   task/add-sso-login  dirty       passed
-debt-tracker-monu       debt-tracker-monu     ChrisFrontDev/debt...     backend    in scope      worktrees/add-sso-login/debt-tracker    task/add-sso-login  clean       failed
-monucpfcheck            monucpfcheck          eduardomonu.../monu...    frontend   in scope      worktrees/add-sso-login/monucpfcheck    task/add-sso-login  dirty       not run
+monu-projects           .                     ChrisFrontDev/cdc-root    root       in scope      .../add-sso-login/monu-projects   task/add-sso-login  dirty       passed
+debt-tracker-monu       debt-tracker-monu     ChrisFrontDev/debt...     backend    in scope      .../add-sso-login/debt-tracker    task/add-sso-login  clean       failed
+monucpfcheck            monucpfcheck          eduardomonu.../monu...    frontend   in scope      .../add-sso-login/monucpfcheck    task/add-sso-login  dirty       not run
 cdc-scp-api             cdc-scp-api           central-do-cpf/cdc...     provider   out of scope  none                                     —                   clean       skipped
 ```
 
@@ -213,7 +218,8 @@ MVP is complete when:
 
 - From the `monu-projects` fixture — a workspace root that is itself a Git repo containing ignored nested service repos — a user can register the root repo plus at least `debt-tracker-monu`, `monucpfcheck`, `influencer-program-web`, and `cdc-scp-api`.
 - The ADE shows repo path, remote, role, branch, dirty state, and worktree path separately for each registered repo.
-- The ADE creates linked worktrees for all selected repos under a predictable configurable path such as `<worktrees_dir>/<task-slug>/<repo-name>`.
+- The ADE creates linked worktrees for all selected repos under a predictable configurable path such as `<worktreesRootPath>/<task-slug>/<repo-name>`.
+- New unconfigured workspaces default to `<workspace-parent>/worktrees/<workspace-name>`; changing that setting never relocates or redirects cleanup for an existing task.
 - A file under `debt-tracker-monu/` is attributed to `debt-tracker-monu`, not the parent `monu-projects` repo.
 - If matching repo names or remotes appear under both top-level paths and `projects/*`, the ADE flags the duplicate candidates instead of silently picking one.
 - A task can create linked worktrees for selected repos while leaving unselected repos untouched.
@@ -279,7 +285,6 @@ Defer this:
 
 ## Open Questions
 
-- Should `worktrees_dir` default to a directory inside `WorkspaceRoot` (current assumption), or support a central per-user location outside the workspace? A central location avoids the version-control exclusion requirement but breaks relative-path tooling.
 - Are command profiles user-authored only in the MVP, or should the ADE infer draft profiles from manifests (`package.json`, `Makefile`, compose files) for the user to confirm?
 - Can a task rename branches on attached (externally created) worktrees, or is rename restricted to worktrees the ADE created?
 - Is the default branch template `task/<task-slug>` fixed for MVP, or a workspace-level setting from day one?

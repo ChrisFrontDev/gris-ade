@@ -526,7 +526,7 @@ function PrimaryGroup({
                   }
                 }}
                 onDoubleClick={() => void onOpenTerminal(repo.id, repo.name)}
-                title={`${repo.path}\nclick: source control · double-click: terminal`}
+                title={`${repo.role} · ${repo.path}\nclick: source control · double-click: terminal`}
               >
                 <span
                   className="h-2 w-2 shrink-0 rounded-full"
@@ -534,7 +534,7 @@ function PrimaryGroup({
                 />
                 <span className="truncate text-[13px]">{repo.name}</span>
                 {status?.branch && (
-                  <span className="truncate font-mono text-[10px] text-muted-foreground">
+                  <span className="truncate font-mono text-[10px] text-muted-foreground group-hover:hidden group-focus-within:hidden">
                     {status.branch}
                   </span>
                 )}
@@ -569,7 +569,6 @@ function PrimaryGroup({
                       <AgentLogo agent={agent} size={9} />
                     </button>
                   ))}
-                  <span className="font-mono text-[10px] text-muted-foreground">{repo.role}</span>
                 </span>
                 <button
                   className="hidden shrink-0 rounded px-1 py-px font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground group-hover:inline group-focus-within:inline"
@@ -719,7 +718,7 @@ function TaskNode({
             else onSelect()
           }
         }}
-        title={`${task.title}\n${workspace.worktreesDir}/${task.slug}/\nclick: make this the working context`}
+        title={`${task.title}\n${task.worktreeSetPath ?? `${workspace.worktreesRootPath}/${task.slug}`}\nclick: make this the working context`}
       >
         <span
           className={cn(
@@ -757,9 +756,7 @@ function TaskNode({
                   void onSpawnAgent({ kind: 'task', taskId: task.id }, undefined, undefined, agent)
                 }}
               >
-                <span className="inline-flex items-center gap-1">
-                  <AgentLogo agent={agent} size={9} /> {agent}
-                </span>
+                <AgentLogo agent={agent} size={9} />
               </button>
             ))}
           <button

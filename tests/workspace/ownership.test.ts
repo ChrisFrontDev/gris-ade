@@ -7,7 +7,7 @@ function workspace(): WorkspaceRoot {
     id: 'ws',
     path: '/ws',
     name: 'ws',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: '/ws/worktrees',
     rootRepoId: 'root-repo',
     repos: [
       {

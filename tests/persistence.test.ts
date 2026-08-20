@@ -69,7 +69,7 @@ describe('persistence strips transient state', () => {
       id: 'ws1',
       path: '/ws',
       name: 'ws',
-      worktreesDir: 'worktrees',
+      worktreesRootPath: '/ws/worktrees',
       repos: [],
       tasks: [
         {
@@ -125,13 +125,49 @@ describe('persistence strips transient state', () => {
     expect(loaded.openTargets).toEqual([])
   })
 
+  it('migrates legacy relative worktree directories without relocating tasks', async () => {
+    const state = structuredClone(INITIAL_APP_STATE)
+    const legacyWorkspace = {
+      id: 'legacy-workspace',
+      path: '/legacy/workspace',
+      name: 'workspace',
+      worktreesDir: 'worktrees',
+      repos: [],
+      tasks: [
+        {
+          id: 'legacy-task',
+          slug: 'keep-here',
+          title: 'Keep here',
+          repoScopes: {},
+          worktrees: [],
+          effectiveRootPath: '/legacy/workspace',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'active'
+        }
+      ],
+      detectedUnregistered: [],
+      duplicateGroups: []
+    }
+    state.workspaces.push(legacyWorkspace as unknown as AppState['workspaces'][number])
+
+    await persistNow(state)
+    const loaded = await loadPersistedState()
+    const workspace = loaded.workspaces[0]
+
+    expect(workspace.worktreesRootPath).toBe('/legacy/workspace/worktrees')
+    expect(workspace.tasks[0].worktreeSetPath).toBe(
+      '/legacy/workspace/worktrees/keep-here'
+    )
+    expect('worktreesDir' in workspace).toBe(false)
+  })
+
   it('applies each active workspace startup-context preference', async () => {
     const state: AppState = structuredClone(INITIAL_APP_STATE)
     state.workspaces.push({
       id: 'ws-startup',
       path: '/ws-startup',
       name: 'startup',
-      worktreesDir: 'worktrees',
+      worktreesRootPath: '/ws-startup/worktrees',
       repos: [],
       tasks: [
         {

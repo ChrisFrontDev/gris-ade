@@ -95,6 +95,78 @@ function ContextPreferences({ workspace }: { workspace: WorkspaceRoot }): React.
   )
 }
 
+function WorktreeLocationPreference({
+  workspace
+}: {
+  workspace: WorkspaceRoot
+}): React.JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const normalizedWorkspacePath = workspace.path.replace(/\/+$/, '')
+  const insideOriginalProject =
+    workspace.worktreesRootPath === normalizedWorkspacePath ||
+    workspace.worktreesRootPath.startsWith(`${normalizedWorkspacePath}/`)
+
+  async function updateLocation(mode: 'choose' | 'recommended'): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      if (mode === 'choose') {
+        await window.gris.invoke('workspace:chooseWorktreesRoot', { workspaceId: workspace.id })
+      } else {
+        await window.gris.invoke('workspace:useRecommendedWorktreesRoot', {
+          workspaceId: workspace.id
+        })
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="rounded-lg border border-border bg-panel/50 p-3">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <p className="text-xs font-medium">Worktree location</p>
+            <span className="rounded border border-border px-1.5 py-px text-[10px] text-muted-foreground">
+              {insideOriginalProject ? 'inside original project' : 'outside original project'}
+            </span>
+          </div>
+          <p
+            className="mt-1 break-all font-mono text-[11px] text-muted-foreground"
+            title={workspace.worktreesRootPath}
+          >
+            {workspace.worktreesRootPath}
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Used by new tasks only. Existing worktrees stay at their recorded locations.
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <button
+            className="rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+            disabled={busy}
+            onClick={() => void updateLocation('recommended')}
+          >
+            Use recommended
+          </button>
+          <button
+            className="rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+            disabled={busy}
+            onClick={() => void updateLocation('choose')}
+          >
+            {busy ? 'Updating…' : 'Change…'}
+          </button>
+        </div>
+      </div>
+      {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
+    </section>
+  )
+}
+
 /** The overview tab: repo table, active tasks, scoped command runner. */
 export function WorkspaceView({
   workspace,
@@ -116,6 +188,7 @@ export function WorkspaceView({
       </div>
 
       <ContextPreferences workspace={workspace} />
+      <WorktreeLocationPreference workspace={workspace} />
       <DuplicateResolver workspace={workspace} />
       <DetectedSection workspace={workspace} />
       <RepoTable workspace={workspace} state={state} />

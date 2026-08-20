@@ -36,7 +36,7 @@ describe('working-context review', () => {
       id: 'workspace-review',
       path: fixture.root,
       name: 'review',
-      worktreesDir: 'worktrees',
+      worktreesRootPath: join(fixture.root, 'worktrees'),
       repos: [
         repoRecord('repo-a', repoA),
         repoRecord('repo-b', repoB)

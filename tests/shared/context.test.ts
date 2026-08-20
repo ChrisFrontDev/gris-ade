@@ -7,7 +7,7 @@ function workspace(overrides: Partial<WorkspaceRoot> = {}): WorkspaceRoot {
     id: 'ws',
     path: '/ws',
     name: 'ws',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: '/ws/worktrees',
     repos: [],
     tasks: [
       {

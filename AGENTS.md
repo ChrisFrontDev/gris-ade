@@ -38,9 +38,10 @@ When adding an IPC action, update the shared `Actions` contract, register the ma
 ## Worktree safety invariants
 
 - Only explicitly registered repositories are in operational scope.
-- Worktree paths are derived from the original workspace root, never recursively from a task worktree.
+- New worktree paths are derived from the workspace's absolute `worktreesRootPath`, never recursively from a task worktree. Every task persists its own `worktreeSetPath`, so later setting changes cannot redirect cleanup.
 - If the workspace root repository is included, its task worktree is the effective root and nested repository worktrees retain their original relative topology.
-- The configured worktree directory must be ignored by the root repository before worktree creation.
+- The recommended worktree root is a workspace-namespaced sibling outside the original project. A legacy/custom root inside the workspace is allowed only when the containing root repository ignores it.
+- Changing the workspace worktree root applies only to future tasks. Existing worktrees are never relocated implicitly.
 - Dirty created worktrees are never removed through default cleanup. Deletion requires an explicit user decision.
 - Externally attached worktrees are detached by default; their directories remain on disk.
 - Nested worktrees are removed deepest-first, and a parent cannot be removed while a nested survivor remains.

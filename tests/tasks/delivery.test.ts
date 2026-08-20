@@ -79,7 +79,7 @@ function installState(repos: DeliveryRepo[]): { workspace: WorkspaceRoot; task: 
     id: 'workspace-delivery',
     path: repos[0].fixture.dir,
     name: 'delivery',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: join(repos[0].fixture.dir, 'worktrees'),
     repos: repos.map(({ repo }) => repo),
     tasks: [task],
     detectedUnregistered: [],

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { rmdir } from 'node:fs/promises'
-import { join } from 'node:path'
 import type {
   AgentLaunchCheckpoint,
   AgentMoveWorktreePlan,
@@ -25,7 +24,12 @@ import {
 } from '../git/worktrees'
 import { getState, update } from '../store'
 import { refreshGitStatus } from '../workspace/registry'
-import { computeEffectiveRoot, isWorktreesDirExcluded } from './effectiveRoot'
+import { taskWorktreeSetPath } from '../workspace/worktreeLocation'
+import {
+  assertWorktreesRootReady,
+  computeEffectiveRoot,
+  getWorktreesRootStatus
+} from './effectiveRoot'
 import { removeEmptyDirArtifact, taskWorktreePath } from './tasks'
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/
@@ -118,11 +122,14 @@ async function promotionContext(sessionId: string, requestedSlug?: string): Prom
   if (session.launchCheckpoint.repos.some((repo) => repo.worktreeId)) {
     return { session, workspace, plan: invalid('The launch checkpoint is not a Primary checkout.') }
   }
-  if (!(await isWorktreesDirExcluded(workspace))) {
+  const rootStatus = await getWorktreesRootStatus(workspace)
+  if (!rootStatus.ready) {
     return {
       session,
       workspace,
-      plan: invalid(`'${workspace.worktreesDir}/' must be excluded before creating worktrees.`)
+      plan: invalid(
+        rootStatus.error ?? 'The configured worktree location must be excluded before creating worktrees.'
+      )
     }
   }
 
@@ -292,7 +299,7 @@ async function rollbackPromotion(
       runGit(repo.path, ['switch', entry.branch]).then(() => undefined)
     ).catch(() => {})
   }
-  await rmdir(join(workspace.path, workspace.worktreesDir, slug)).catch(() => {})
+  await rmdir(taskWorktreeSetPath(workspace, slug)).catch(() => {})
 }
 
 function relocatedCheckpoint(
@@ -336,11 +343,7 @@ export async function movePrimarySessionToTask(
       })
       switched.push(entry)
     }
-    if (!(await isWorktreesDirExcluded(workspace))) {
-      throw new Error(
-        `'${workspace.worktreesDir}/' is not excluded on the configured base checkout; move cancelled.`
-      )
-    }
+    await assertWorktreesRootReady(workspace)
 
     const root = workspace.rootRepoId
       ? plan.repos.find((entry) => entry.repoId === workspace.rootRepoId)
@@ -372,6 +375,7 @@ export async function movePrimarySessionToTask(
           plan.repos.some((entry) => entry.repoId === repo.id) ? 'in-scope' : 'out-of-scope'
         ])
       ),
+      worktreeSetPath: taskWorktreeSetPath(workspace, slug),
       worktrees,
       effectiveRootPath: workspace.path,
       createdAt: new Date().toISOString(),

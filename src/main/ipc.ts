@@ -16,10 +16,12 @@ import { createPty, disposePty, resizePty, scopedPtyLabel, writePty } from './te
 import {
   addWorkspace,
   refreshWorkspace,
+  setWorktreesRootPath,
   registerRepo,
   resolveDuplicate,
   setRepoRole,
-  unregisterRepo
+  unregisterRepo,
+  useRecommendedWorktreesRootPath
 } from './workspace/registry'
 import { approveAndRun, listBlockedOps } from './agents/approvals'
 import {
@@ -41,7 +43,7 @@ import { getRepoStatus } from './git/status'
 import { fetchRemote, pullRemote, pushRemote, remoteInfo } from './git/sync'
 import { refreshGitStatus } from './workspace/registry'
 import { openInApp } from './os/openIn'
-import { excludeWorktreesDir } from './tasks/effectiveRoot'
+import { excludeWorktreesRoot } from './tasks/effectiveRoot'
 import { refreshUsage } from './usage/poller'
 import {
   cleanupPlan,
@@ -97,6 +99,24 @@ export function registerIpcHandlers(): void {
   handle('workspace:setStartupContext', ({ workspaceId, startupContext }) =>
     setStartupContext(workspaceId, startupContext)
   )
+  handle('workspace:chooseWorktreesRoot', async ({ workspaceId }) => {
+    const workspace = getState().workspaces.find((candidate) => candidate.id === workspaceId)
+    if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
+    const win = BrowserWindow.getAllWindows()[0]
+    const options = {
+      defaultPath: workspace.worktreesRootPath,
+      properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>
+    }
+    const result = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options)
+    const path = result.filePaths[0]
+    if (result.canceled || !path) return null
+    return { path: await setWorktreesRootPath(workspaceId, path) }
+  })
+  handle('workspace:useRecommendedWorktreesRoot', async ({ workspaceId }) => ({
+    path: await useRecommendedWorktreesRootPath(workspaceId)
+  }))
   handle('task:setActive', ({ workspaceId, taskId }) => setActiveContext(workspaceId, taskId))
   handle('task:togglePrimaryLast', ({ workspaceId }) => togglePrimaryLastContext(workspaceId))
   handle('workspace:refresh', ({ workspaceId }) => refreshWorkspace(workspaceId))
@@ -142,10 +162,10 @@ export function registerIpcHandlers(): void {
   handle('task:setBoardColumn', ({ workspaceId, taskId, column }) =>
     setTaskBoardColumn(workspaceId, taskId, column)
   )
-  handle('task:excludeWorktreesDir', ({ workspaceId, mode }) => {
+  handle('task:excludeWorktreesRoot', ({ workspaceId, mode }) => {
     const workspace = getState().workspaces.find((w) => w.id === workspaceId)
     if (!workspace) throw new Error(`Unknown workspace: ${workspaceId}`)
-    return excludeWorktreesDir(workspace, mode)
+    return excludeWorktreesRoot(workspace, mode)
   })
 
   handle('worktree:renameBranch', ({ workspaceId, taskId, worktreeId, branch }) =>

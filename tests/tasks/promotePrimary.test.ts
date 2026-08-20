@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   captureAgentCheckpoint,
@@ -190,7 +190,7 @@ async function setup(fixtures: MonuLikeFixture[]): Promise<{
     id: randomUUID(),
     path: fixture.root,
     name: 'promotion',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: join(dirname(fixture.root), 'worktrees', basename(fixture.root)),
     repos: [repoRecord('repo-a', repoPath)],
     tasks: [],
     detectedUnregistered: [],

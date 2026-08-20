@@ -45,13 +45,13 @@ async function classifyGitMarker(dir: string): Promise<GitMarker> {
 
 export async function discoverRepos(
   rootPath: string,
-  worktreesDir: string
+  worktreesRootPath: string
 ): Promise<DiscoveryResult> {
   const rootIsRepo = await isGitRepo(rootPath)
   const rootRemoteUrl = rootIsRepo ? await getRemoteUrl(rootPath) : undefined
 
   const detected: DetectedRepo[] = []
-  const worktreesAbs = join(rootPath, worktreesDir)
+  const worktreesAbs = worktreesRootPath
 
   async function walk(dir: string, depth: number): Promise<void> {
     if (depth > MAX_DEPTH) return

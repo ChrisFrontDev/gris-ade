@@ -26,7 +26,12 @@ import {
 } from '../git/worktrees'
 import { getState, update } from '../store'
 import { refreshGitStatus } from '../workspace/registry'
-import { computeEffectiveRoot, isWorktreesDirExcluded } from './effectiveRoot'
+import { taskWorktreeSetPath } from '../workspace/worktreeLocation'
+import {
+  assertWorktreesRootReady,
+  computeEffectiveRoot,
+  getWorktreesRootStatus
+} from './effectiveRoot'
 
 /**
  * LinkedWorktreeSet lifecycle: plan (read-only preflight) → create
@@ -38,7 +43,10 @@ export async function planTask(
   workspaceId: string,
   slug: string,
   repoIds: string[]
-): Promise<{ repos: RepoTaskPlan[]; worktreesDirExcluded: boolean }> {
+): Promise<{
+  repos: RepoTaskPlan[]
+  worktreesRoot: Awaited<ReturnType<typeof getWorktreesRootStatus>>
+}> {
   const workspace = mustGetWorkspace(workspaceId)
   const suggestedBranch = `task/${slug}`
 
@@ -61,7 +69,7 @@ export async function planTask(
     })
   )
 
-  return { repos, worktreesDirExcluded: await isWorktreesDirExcluded(workspace) }
+  return { repos, worktreesRoot: await getWorktreesRootStatus(workspace) }
 }
 
 export async function createTask(
@@ -72,12 +80,7 @@ export async function createTask(
 ): Promise<string> {
   const workspace = mustGetWorkspace(workspaceId)
   if (specs.length === 0) throw new Error('A task needs at least one in-scope repo')
-  if (!(await isWorktreesDirExcluded(workspace))) {
-    throw new Error(
-      `'${workspace.worktreesDir}/' is not excluded from the root repo's version control. ` +
-        'Exclude it first (gitignore or .git/info/exclude).'
-    )
-  }
+  await assertWorktreesRootReady(workspace)
 
   const task: TaskRecord = {
     id: randomUUID(),
@@ -87,6 +90,7 @@ export async function createTask(
       ...workspace.repos.map((r) => [r.id, 'out-of-scope'] as const),
       ...specs.map((s) => [s.repoId, 'in-scope'] as const)
     ]),
+    worktreeSetPath: taskWorktreeSetPath(workspace, slug),
     worktrees: specs.map(
       (spec): WorktreeRecord => ({
         id: randomUUID(),
@@ -499,7 +503,7 @@ export async function cleanupTask(
 
   // tidy the task directory ONLY if it is genuinely empty — detached
   // worktrees live inside it and must survive, so never rm recursively
-  const taskDir = join(workspace.path, workspace.worktreesDir, task.slug)
+  const taskDir = task.worktreeSetPath ?? taskWorktreeSetPath(workspace, task.slug)
   const remaining = mustGetTask(mustGetWorkspace(workspaceId), taskId)
   if (remaining.worktrees.length === 0) {
     await rmdir(taskDir).catch(() => undefined)
@@ -514,7 +518,7 @@ export async function cleanupTask(
  * relative path — so docker-compose files, scripts and agents launched at
  * the task root see the exact topology of the primary checkout. Without the
  * root repo in scope there is nothing to nest into; worktrees stay flat
- * siblings under worktrees/<slug>/.
+ * siblings under the task's configured set directory.
  */
 export function taskWorktreePath(
   workspace: WorkspaceRoot,
@@ -522,8 +526,8 @@ export function taskWorktreePath(
   repoId: string,
   inScopeRepoIds: string[]
 ): string {
-  // always computed from the ORIGINAL workspace root, never a task worktree
-  const taskDir = join(workspace.path, workspace.worktreesDir, slug)
+  // Always computed from the workspace's configured root, never a task worktree.
+  const taskDir = taskWorktreeSetPath(workspace, slug)
   const repo = mustGetRepo(workspace, repoId)
   const rootRepo = workspace.rootRepoId
     ? workspace.repos.find((r) => r.id === workspace.rootRepoId)

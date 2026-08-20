@@ -29,7 +29,7 @@ function stateWithTask(): AppState {
     id: 'ws-1',
     path: '/tmp/ws',
     name: 'ws',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: '/tmp/ws/worktrees',
     repos: [],
     tasks: [
       {

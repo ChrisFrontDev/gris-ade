@@ -47,7 +47,7 @@ describe('discoverRepos on a monu-like workspace', () => {
   })
 
   it('finds gitignored nested repos and their duplicates, and nothing auto-registers', async () => {
-    const result = await discoverRepos(fixture.root, 'worktrees')
+    const result = await discoverRepos(fixture.root, join(fixture.root, 'worktrees'))
 
     expect(result.rootIsRepo).toBe(true)
     const paths = result.detected.map((d) => d.path).sort()
@@ -62,7 +62,7 @@ describe('discoverRepos on a monu-like workspace', () => {
   })
 
   it('groups the duplicate checkouts by normalized remote', async () => {
-    const result = await discoverRepos(fixture.root, 'worktrees')
+    const result = await discoverRepos(fixture.root, join(fixture.root, 'worktrees'))
     expect(result.duplicateGroups).toHaveLength(2)
     for (const group of result.duplicateGroups) {
       expect(group.candidates).toHaveLength(2)
@@ -70,13 +70,13 @@ describe('discoverRepos on a monu-like workspace', () => {
   })
 
   it('marks nested repos as ignored by the parent', async () => {
-    const result = await discoverRepos(fixture.root, 'worktrees')
+    const result = await discoverRepos(fixture.root, join(fixture.root, 'worktrees'))
     const svcApi = result.detected.find((d) => d.path === join(fixture.root, 'svc-api'))
     expect(svcApi?.ignoredByParent).toBe(true)
   })
 
   it('skips submodules and external linked worktrees', async () => {
-    const result = await discoverRepos(fixture.root, 'worktrees')
+    const result = await discoverRepos(fixture.root, join(fixture.root, 'worktrees'))
     const names = result.detected.map((d) => d.name)
     expect(names).not.toContain('vendored')
     expect(names).not.toContain('svc-web-wt')
@@ -85,7 +85,7 @@ describe('discoverRepos on a monu-like workspace', () => {
   it('never descends into the worktrees directory', async () => {
     await mkdir(join(fixture.root, 'worktrees'), { recursive: true })
     await makeRepo(join(fixture.root, 'worktrees', 'stray-repo'))
-    const result = await discoverRepos(fixture.root, 'worktrees')
+    const result = await discoverRepos(fixture.root, join(fixture.root, 'worktrees'))
     expect(result.detected.map((d) => d.name)).not.toContain('stray-repo')
   })
 })

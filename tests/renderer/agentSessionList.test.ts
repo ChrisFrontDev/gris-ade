@@ -146,7 +146,7 @@ describe('agentSessionTitle', () => {
     id: 'ws',
     path: '/ws',
     name: 'workspace',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: '/ws/worktrees',
     repos: [
       {
         id: 'repo-api',

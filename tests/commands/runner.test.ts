@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getState, replaceState } from '../../src/main/store'
@@ -49,7 +50,7 @@ describe('scoped command execution', () => {
   describe('resolveTargets (pure cwd routing)', () => {
     it('routes workspace-root to the root task worktree when the root repo is in scope', () => {
       const [resolved] = resolveTargets(workspace(), { kind: 'workspace-root' }, task(rootTaskId))
-      expect(resolved.cwd).toBe(join(fixture.root, 'worktrees', 'with-root', workspace().name))
+      expect(resolved.cwd).toBe(task(rootTaskId).effectiveRootPath)
     })
 
     it('routes workspace-root to the original checkout when the root repo is out of scope', () => {
@@ -61,7 +62,7 @@ describe('scoped command execution', () => {
       const [inTask] = resolveTargets(workspace(), { kind: 'repo', repoId: apiRepoId }, task(rootTaskId))
       // monorepo layout: nested inside the root repo's worktree
       expect(inTask.cwd).toBe(
-        join(fixture.root, 'worktrees', 'with-root', workspace().name, 'svc-api')
+        task(rootTaskId).worktrees.find((worktree) => worktree.repoId === apiRepoId)?.path
       )
 
       const [outOfTask] = resolveTargets(
@@ -94,10 +95,13 @@ describe('scoped command execution', () => {
       )
       expect(results).toHaveLength(2)
       const byRepo = Object.fromEntries(results.map((r) => [r.repoId, r]))
-      expect(byRepo[apiRepoId].stdout.trim()).toContain(
-        join('worktrees', 'with-root', workspace().name, 'svc-api')
+      const apiWorktree = task(rootTaskId).worktrees.find(
+        (worktree) => worktree.repoId === apiRepoId
+      )!
+      expect(realpathSync(byRepo[apiRepoId].stdout.trim())).toBe(realpathSync(apiWorktree.path))
+      expect(realpathSync(byRepo[webRepoId].stdout.trim())).toBe(
+        realpathSync(join(fixture.root, 'svc-web'))
       )
-      expect(byRepo[webRepoId].stdout.trim()).toContain('svc-web')
       expect(results.every((r) => r.exitCode === 0)).toBe(true)
     })
 

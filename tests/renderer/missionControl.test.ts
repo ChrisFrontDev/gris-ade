@@ -88,7 +88,7 @@ function missionState(): AppState {
     id: 'workspace',
     path: '/workspace',
     name: 'workspace',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: '/workspace/worktrees',
     repos: [
       {
         id: 'repo-primary',

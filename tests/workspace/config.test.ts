@@ -56,7 +56,7 @@ describe('readWorkspaceConfig', () => {
       JSON.stringify({ projects: [{ name: 'a' }, { nope: true }, 'junk'] })
     )
     const config = await readWorkspaceConfig(dir)
-    expect(config?.worktreesDir).toBe('worktrees')
+    expect(config?.worktreesDir).toBeUndefined()
     expect(config?.projects).toEqual([{ name: 'a', baseBranch: 'main' }])
   })
 

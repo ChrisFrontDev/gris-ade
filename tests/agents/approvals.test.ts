@@ -36,7 +36,8 @@ describe('remote-operation approvals', () => {
     taskId = await createTask(workspaceId, 'Approvals', 'approvals', [
       { repoId, branch: 'task/approvals', baseRef: 'main', action: 'create' }
     ])
-    worktreePath = join(fixture.root, 'worktrees', 'approvals', 'svc-api')
+    const workspace = getState().workspaces.find((candidate) => candidate.id === workspaceId)!
+    worktreePath = workspace.tasks.find((task) => task.id === taskId)!.worktrees[0].path
     await ensureShims(taskContext())
   })
 

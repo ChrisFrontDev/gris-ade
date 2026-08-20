@@ -18,7 +18,28 @@ async function fixture(
   cwd: string,
   sessionId: string,
   timestamp: string,
-  title = 'Identify current model'
+  title = 'Identify current model',
+  conversationRecords: unknown[] = [
+    {
+      timestamp: '2026-07-10T17:04:08.309Z',
+      type: 'event_msg',
+      payload: { type: 'user_message', message: 'qual é o seu modelo ?' }
+    },
+    {
+      timestamp: '2026-07-10T17:04:10.708Z',
+      type: 'event_msg',
+      payload: { type: 'agent_message', message: 'Sou o Codex, baseado no GPT‑5.' }
+    },
+    {
+      timestamp: '2026-07-10T17:04:10.709Z',
+      type: 'response_item',
+      payload: {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'duplicate response item' }]
+      }
+    }
+  ]
 ): Promise<{ statePath: string; rolloutPath: string }> {
   const statePath = join(root, 'state_5.sqlite')
   const rolloutPath = join(root, `rollout-${sessionId}.jsonl`)
@@ -31,25 +52,7 @@ async function fixture(
         type: 'session_meta',
         payload: { id: sessionId, session_id: sessionId, timestamp, cwd }
       },
-      {
-        timestamp: '2026-07-10T17:04:08.309Z',
-        type: 'event_msg',
-        payload: { type: 'user_message', message: 'qual é o seu modelo ?' }
-      },
-      {
-        timestamp: '2026-07-10T17:04:10.708Z',
-        type: 'event_msg',
-        payload: { type: 'agent_message', message: 'Sou o Codex, baseado no GPT‑5.' }
-      },
-      {
-        timestamp: '2026-07-10T17:04:10.709Z',
-        type: 'response_item',
-        payload: {
-          type: 'message',
-          role: 'assistant',
-          content: [{ type: 'output_text', text: 'duplicate response item' }]
-        }
-      },
+      ...conversationRecords,
       {
         timestamp: '2026-07-10T17:04:10.720Z',
         type: 'event_msg',
@@ -103,6 +106,100 @@ describe('Codex structured sessions', () => {
       expect.objectContaining({ role: 'user', text: 'qual é o seu modelo ?' }),
       expect.objectContaining({ role: 'assistant', text: 'Sou o Codex, baseado no GPT‑5.' })
     ])
+  })
+
+  it('reads Codex 0.148 item-completed messages without duplicating response items', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gris-codex-state-'))
+    const cwd = '/tmp/gris/codex-0148-worktree'
+    const sessionId = randomUUID()
+    const startedAt = '2026-08-20T10:55:42.387Z'
+    const title = 'Can I orchestrate multiple Codex agents?'
+    const { statePath } = await fixture(root, cwd, sessionId, startedAt, title, [
+      {
+        timestamp: '2026-08-20T11:37:05.012Z',
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: {
+            type: 'UserMessage',
+            id: 'user-message',
+            content: [{ type: 'text', text: 'Can I run more than one Codex agent?' }]
+          }
+        }
+      },
+      {
+        timestamp: '2026-08-20T11:37:05.013Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'duplicate user response item' }]
+        }
+      },
+      {
+        timestamp: '2026-08-20T11:37:09.049Z',
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: {
+            type: 'AgentMessage',
+            id: 'agent-message',
+            content: [
+              { type: 'Text', text: 'Yes.' },
+              { type: 'Text', text: 'Use one worktree per editing agent.' }
+            ],
+            phase: 'final_answer'
+          }
+        }
+      },
+      {
+        timestamp: '2026-08-20T11:37:09.050Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: 'duplicate assistant response item' }]
+        }
+      },
+      {
+        timestamp: '2026-08-20T11:37:09.051Z',
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: { type: 'Reasoning', content: [{ type: 'Text', text: 'not conversation' }] }
+        }
+      }
+    ])
+
+    const session = await resolveCodexSession(
+      { cwd, startedAt, providerSessionId: sessionId },
+      { statePath }
+    )
+
+    expect(session).toMatchObject({
+      provider: 'codex',
+      sessionId,
+      title,
+      preview: 'Agent: Yes. Use one worktree per editing agent.'
+    })
+    expect(session?.messages).toEqual([
+      expect.objectContaining({
+        id: 'user-message',
+        role: 'user',
+        text: 'Can I run more than one Codex agent?'
+      }),
+      expect.objectContaining({
+        id: 'agent-message',
+        role: 'assistant',
+        text: 'Yes.\nUse one worktree per editing agent.'
+      })
+    ])
+    expect(
+      codexSessionMatchesTerminal(
+        session!,
+        '\u001b[2JYes.\nUse one worktree per editing agent.'
+      )
+    ).toBe(true)
   })
 
   it('matches the nearest thread by cwd/start time and rejects unrelated terminal output', async () => {

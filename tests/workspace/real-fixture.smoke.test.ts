@@ -20,7 +20,7 @@ describe.runIf(!!fixtureRoot)('real monu-projects fixture (read-only)', () => {
   })
 
   it('discovers the 4 gitignored service repos plus their projects/* duplicates as 4 duplicate groups', async () => {
-    const result = await discoverRepos(fixtureRoot!, 'worktrees')
+    const result = await discoverRepos(fixtureRoot!, join(fixtureRoot!, 'worktrees'))
 
     expect(result.rootIsRepo).toBe(true)
 

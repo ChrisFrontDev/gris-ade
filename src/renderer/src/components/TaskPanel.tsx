@@ -111,7 +111,8 @@ export function TaskPanel({ workspace }: { workspace: WorkspaceRoot }): React.JS
             <div>
               <h3 className="text-[15px] font-semibold">{task.title}</h3>
               <p className="font-mono text-xs text-muted-foreground">
-                {workspace.worktreesDir}/{task.slug}/ · effective root:{' '}
+                {task.worktreeSetPath ?? `${workspace.worktreesRootPath}/${task.slug}`} · effective
+                root:{' '}
                 {task.effectiveRootPath === workspace.path ? 'workspace root' : 'root task worktree'}
                 {task.setupDurationMs !== undefined && (
                   <span title="linked worktree set creation time (PRD setup-time metric)">

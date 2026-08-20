@@ -54,4 +54,15 @@ describe('first-class Primary renderer surfaces', () => {
     expect(app).toContain("invoke('task:togglePrimaryLast'")
     expect(status).toContain('⌘⇧P')
   })
+
+  it('lets users change only the location used by future task worktrees', () => {
+    const workspace = rendererSource('screens/WorkspaceView.tsx')
+
+    expect(workspace).toContain('workspace.worktreesRootPath')
+    expect(workspace).toContain("invoke('workspace:chooseWorktreesRoot'")
+    expect(workspace).toContain("invoke('workspace:useRecommendedWorktreesRoot'")
+    expect(workspace).toContain('Used by new tasks only')
+    expect(workspace).toContain('Existing worktrees stay at their recorded locations')
+    expect(workspace).toContain('outside original project')
+  })
 })

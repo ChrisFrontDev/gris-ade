@@ -22,7 +22,8 @@ import type {
   RepoTaskPlan,
   RepoTaskSpec,
   TaskFinishPlan,
-  SyncResult
+  SyncResult,
+  WorktreesRootStatus
 } from './types'
 import type { AgentCli } from './agentCatalog'
 
@@ -45,6 +46,15 @@ export interface Actions {
     req: { workspaceId: string; startupContext: 'last' | 'primary' }
     res: void
   }
+  /** Choose the parent used by future tasks. Existing worktrees are never moved. */
+  'workspace:chooseWorktreesRoot': {
+    req: { workspaceId: string }
+    res: { path: string } | null
+  }
+  'workspace:useRecommendedWorktreesRoot': {
+    req: { workspaceId: string }
+    res: { path: string }
+  }
   'workspace:refresh': { req: { workspaceId: string }; res: void }
   'workspace:remove': { req: { workspaceId: string }; res: void }
 
@@ -62,7 +72,7 @@ export interface Actions {
   /** Read-only preflight: collisions, existing paths, detached HEADs, exclusion check. */
   'task:plan': {
     req: { workspaceId: string; slug: string; repoIds: string[] }
-    res: { repos: RepoTaskPlan[]; worktreesDirExcluded: boolean }
+    res: { repos: RepoTaskPlan[]; worktreesRoot: WorktreesRootStatus }
   }
   'task:create': {
     req: { workspaceId: string; title: string; slug: string; specs: RepoTaskSpec[] }
@@ -97,7 +107,7 @@ export interface Actions {
     req: { workspaceId: string; taskId: string }
     res: TaskFinishPlan
   }
-  'task:excludeWorktreesDir': {
+  'task:excludeWorktreesRoot': {
     req: { workspaceId: string; mode: 'gitignore' | 'exclude' }
     res: void
   }

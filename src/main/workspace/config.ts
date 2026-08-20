@@ -10,11 +10,11 @@ import { join } from 'node:path'
 
 export interface WorkspaceConfig {
   name?: string
-  worktreesDir: string
+  /** Raw .worktree-manager.json value. Relative paths resolve from the workspace root. */
+  worktreesDir?: string
   projects: Array<{ name: string; baseBranch: string }>
 }
 
-export const DEFAULT_WORKTREES_DIR = 'worktrees'
 export const DEFAULT_BASE_BRANCH = 'main'
 
 export async function readWorkspaceConfig(rootPath: string): Promise<WorkspaceConfig | null> {
@@ -55,7 +55,7 @@ export async function readWorkspaceConfig(rootPath: string): Promise<WorkspaceCo
     worktreesDir:
       typeof obj.worktrees_dir === 'string' && obj.worktrees_dir !== ''
         ? obj.worktrees_dir
-        : DEFAULT_WORKTREES_DIR,
+        : undefined,
     projects
   }
 }

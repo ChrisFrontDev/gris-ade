@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { replaceState } from '../../src/main/store'
+import { getState, replaceState } from '../../src/main/store'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
 import { addWorkspace, registerRepo } from '../../src/main/workspace/registry'
 import { createTask } from '../../src/main/tasks/tasks'
@@ -34,10 +34,11 @@ describe('agent enforcement file generation', () => {
     apiRepoId = await registerRepo(workspaceId, join(fixture.root, 'svc-api'), 'backend')
     await registerRepo(workspaceId, join(fixture.root, 'svc-web'), 'frontend')
 
-    await createTask(workspaceId, 'Gen', 'gen', [
+    const taskId = await createTask(workspaceId, 'Gen', 'gen', [
       { repoId: apiRepoId, branch: 'task/gen', baseRef: 'main', action: 'create' }
     ])
-    apiWorktree = join(fixture.root, 'worktrees', 'gen', 'svc-api')
+    const workspace = getState().workspaces.find((candidate) => candidate.id === workspaceId)!
+    apiWorktree = workspace.tasks.find((task) => task.id === taskId)!.worktrees[0].path
   })
 
   afterAll(async () => {
@@ -54,12 +55,9 @@ describe('agent enforcement file generation', () => {
   })
 
   it('does not invent instruction files in repos that have none', () => {
-    // the root repo's worktree got no CLAUDE.md/AGENTS.md out of thin air
-    const rootWorktree = join(fixture.root, 'worktrees', 'gen', fixture.root.split('/').pop()!)
-    if (existsSync(rootWorktree)) {
-      expect(existsSync(join(rootWorktree, 'CLAUDE.md'))).toBe(false)
-      expect(existsSync(join(rootWorktree, 'AGENTS.md'))).toBe(false)
-    }
+    // Task creation does not invent provider instruction files in Primary either.
+    expect(existsSync(join(fixture.root, 'CLAUDE.md'))).toBe(false)
+    expect(existsSync(join(fixture.root, 'AGENTS.md'))).toBe(false)
   })
 
   it('does not generate .claude/settings.json — enforcement is shim-only', () => {

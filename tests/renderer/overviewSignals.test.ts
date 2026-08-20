@@ -33,7 +33,7 @@ function workspace(repos: string[] = ['api', 'web']): WorkspaceRoot {
     id: 'ws',
     path: '/ws',
     name: 'ws',
-    worktreesDir: 'worktrees',
+    worktreesRootPath: '/ws/worktrees',
     repos: repos.map(repo),
     tasks: [],
     detectedUnregistered: [],

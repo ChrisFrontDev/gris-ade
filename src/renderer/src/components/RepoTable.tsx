@@ -144,9 +144,7 @@ export function RepoTable({
                     return worktree.setupState === 'failed' ? (
                       <span className="text-destructive">setup failed</span>
                     ) : (
-                      <span title={`${workspace.worktreesDir}/${activeTask!.slug}/${repo.name}`}>
-                        {`${workspace.worktreesDir}/${activeTask!.slug}/${repo.name}`}
-                      </span>
+                      <span title={worktree.path}>{worktree.path}</span>
                     )
                   })()}
                   </td>

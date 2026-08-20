@@ -1,11 +1,15 @@
 import { existsSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { replaceState } from '../../src/main/store'
 import { INITIAL_APP_STATE } from '../../src/shared/types'
 import { directTaskCleanup } from '../../src/shared/taskCleanup'
-import { addWorkspace, registerRepo } from '../../src/main/workspace/registry'
+import {
+  addWorkspace,
+  registerRepo,
+  setWorktreesRootPath
+} from '../../src/main/workspace/registry'
 import {
   cleanupPlan,
   cleanupTask,
@@ -45,7 +49,8 @@ describe('task lifecycle', () => {
 
   it('plans a clean task with no collisions and a satisfied exclusion check', async () => {
     const plan = await planTask(workspaceId, 'add-sso', [rootRepoId, apiRepoId])
-    expect(plan.worktreesDirExcluded).toBe(true) // fixture .gitignore covers worktrees/
+    expect(plan.worktreesRoot.ready).toBe(true)
+    expect(plan.worktreesRoot.location).toBe('external')
     for (const repo of plan.repos) {
       expect(repo.branchExists).toBe(false)
       expect(repo.pathExists).toBe(false)
@@ -351,8 +356,9 @@ describe('task lifecycle', () => {
 
       const wsId = await addWorkspace(bare.root)
       const repoId = await registerRepo(wsId, join(bare.root, 'svc-x'))
+      await setWorktreesRootPath(wsId, join(bare.root, 'worktrees'))
       const plan = await planTask(wsId, 't', [repoId])
-      expect(plan.worktreesDirExcluded).toBe(false)
+      expect(plan.worktreesRoot.ready).toBe(false)
       await expect(
         createTask(wsId, 'T', 't', [
           { repoId, branch: 'task/t', baseRef: 'main', action: 'create' }
@@ -360,6 +366,65 @@ describe('task lifecycle', () => {
       ).rejects.toThrow(/not excluded/)
     } finally {
       await bare.cleanup()
+    }
+  })
+
+  it('changes only future task locations and cleans older tasks from their recorded directory', async () => {
+    const originalRoot = workspace().worktreesRootPath
+    const alternateRoot = join(fixture.root, '..', `gris-alternate-worktrees-${Date.now()}`)
+    const createdTaskIds: string[] = []
+    try {
+      const firstTaskId = await createTask(workspaceId, 'Original location', 'original-location', [
+        {
+          repoId: webRepoId,
+          branch: 'task/original-location',
+          baseRef: 'main',
+          action: 'create'
+        }
+      ])
+      createdTaskIds.push(firstTaskId)
+      const firstTask = workspace().tasks.find((task) => task.id === firstTaskId)!
+      const firstSetPath = firstTask.worktreeSetPath!
+
+      const appliedAlternateRoot = await setWorktreesRootPath(workspaceId, alternateRoot)
+      const secondTaskId = await createTask(workspaceId, 'Future location', 'future-location', [
+        {
+          repoId: webRepoId,
+          branch: 'task/future-location',
+          baseRef: 'main',
+          action: 'create'
+        }
+      ])
+      createdTaskIds.push(secondTaskId)
+      const secondTask = workspace().tasks.find((task) => task.id === secondTaskId)!
+
+      expect(firstTask.worktreeSetPath).toBe(join(originalRoot, 'original-location'))
+      expect(secondTask.worktreeSetPath).toBe(join(appliedAlternateRoot, 'future-location'))
+      expect(secondTask.worktrees[0].path.startsWith(`${appliedAlternateRoot}/`)).toBe(true)
+
+      const firstPlan = await cleanupPlan(workspaceId, firstTaskId)
+      await cleanupTask(
+        workspaceId,
+        firstTaskId,
+        Object.fromEntries(firstPlan.entries.map((entry) => [entry.worktreeId, 'delete'])),
+        false
+      )
+      expect(existsSync(firstSetPath)).toBe(false)
+      expect(existsSync(secondTask.worktrees[0].path)).toBe(true)
+    } finally {
+      for (const taskId of createdTaskIds) {
+        const task = workspace().tasks.find((candidate) => candidate.id === taskId)
+        if (!task?.worktrees.length) continue
+        const plan = await cleanupPlan(workspaceId, taskId)
+        await cleanupTask(
+          workspaceId,
+          taskId,
+          Object.fromEntries(plan.entries.map((entry) => [entry.worktreeId, 'delete'])),
+          false
+        )
+      }
+      await setWorktreesRootPath(workspaceId, originalRoot)
+      await rm(alternateRoot, { recursive: true, force: true })
     }
   })
 })
