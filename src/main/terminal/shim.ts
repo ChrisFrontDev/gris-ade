@@ -115,7 +115,11 @@ esac
 EVENT_FILE="\${GRIS_ADE_AGENT_ACTIVITY_FILE:-}"
 if [ -z "$EVENT_FILE" ]; then exit 0; fi
 
-printf '{"activity":"%s","at":"%s"}\\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$EVENT_FILE"
+HOOK_INPUT="$(cat)"
+PROVIDER_SESSION_ID="$(printf '%s' "$HOOK_INPUT" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\\([a-zA-Z0-9_-]*\\)".*/\\1/p' | head -n 1)"
+
+printf '{"activity":"%s","at":"%s","providerSessionId":"%s"}\\n' \
+  "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PROVIDER_SESSION_ID" >> "$EVENT_FILE"
 `
 
 export async function ensureShims(context: AgentExecutionScope): Promise<string> {

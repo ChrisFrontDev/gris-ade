@@ -19,8 +19,8 @@ import {
   type ClaudeSessionDocument
 } from './claudeSession'
 import {
-  codexSessionMatchesTerminal,
   resolveCodexSession,
+  resolveCodexSessionForTerminal,
   type CodexSessionDocument
 } from './codexSession'
 import { enrichSessionTitle } from './sessionTitle'
@@ -43,6 +43,7 @@ import { transcriptPreview } from './transcriptSummary'
 const MAX_SESSIONS = 200
 const MAX_TRANSCRIPT_WRITE_BYTES = 10 * 1024 * 1024
 const MAX_TRANSCRIPT_READ_BYTES = 2 * 1024 * 1024
+const MAX_TRANSCRIPT_CORRELATION_EDGE_BYTES = 512 * 1024
 const FLUSH_MS = 1000
 const TRUNCATION_MARKER = '\n--- transcript truncated at 10MB ---\n'
 
@@ -83,6 +84,12 @@ type SessionEvent =
       outputLines?: number
       metadata?: Partial<StructuredHistoryMetadata>
     }
+  | {
+      type: 'identity'
+      id: string
+      providerSessionId: string
+      discoveredAt: string
+    }
   | ({ type: 'relocate'; id: string; relocatedAt: string } & AgentSessionRelocation)
 
 function historyDir(): string {
@@ -118,8 +125,8 @@ export async function recordSessionExit(id: string, exitCode: number): Promise<v
   const outputLines = bufferedOutputLines(buffers.get(id))
   await flushTranscript(id)
   const record = activeRecords.get(id) ?? (await foldIndex()).get(id)
-  const raw = await readRawTranscript(id)
-  const structured = record ? await structuredTranscriptFor(record, raw.content) : undefined
+  const evidence = record?.providerSessionId ? '' : await transcriptCorrelationEvidence(id)
+  const structured = record ? await structuredTranscriptFor(record, evidence) : undefined
   buffers.delete(id)
   activeRecords.delete(id)
   await appendEvent({
@@ -129,6 +136,24 @@ export async function recordSessionExit(id: string, exitCode: number): Promise<v
     endedAt: new Date().toISOString(),
     outputLines,
     metadata: structured ? structuredMetadata(structured) : undefined
+  })
+}
+
+/** Persist provider identity as soon as a lifecycle hook reports it. This
+ * survives app crashes and lets future reads bypass heuristic matching. */
+export async function recordSessionProviderIdentity(
+  id: string,
+  providerSessionId: string
+): Promise<void> {
+  if (!UUID_RE.test(id) || !UUID_RE.test(providerSessionId)) return
+  const active = activeRecords.get(id)
+  if (active?.providerSessionId === providerSessionId) return
+  if (active) active.providerSessionId = providerSessionId
+  await appendEvent({
+    type: 'identity',
+    id,
+    providerSessionId,
+    discoveredAt: new Date().toISOString()
   })
 }
 
@@ -285,6 +310,9 @@ async function foldIndex(): Promise<Map<string, FoldedSession>> {
         rec.worktreeId = ev.worktreeId
         rec.launchCheckpoint = ev.launchCheckpoint
       }
+    } else if (ev.type === 'identity') {
+      const rec = byId.get(ev.id)
+      if (rec) rec.providerSessionId = ev.providerSessionId
     }
   }
   return byId
@@ -297,6 +325,33 @@ async function transcriptTail(id: string, size: number): Promise<string> {
     const buffer = Buffer.alloc(length)
     await handle.read(buffer, 0, length, Math.max(0, size - length))
     return buffer.toString('utf8')
+  } finally {
+    await handle.close()
+  }
+}
+
+/** Correlation needs early conversation text even when a TUI recording later
+ * reaches its cap. Keep IO bounded by sampling both edges of the transcript. */
+async function transcriptCorrelationEvidence(id: string, knownSize?: number): Promise<string> {
+  let handle
+  try {
+    handle = await open(transcriptPath(id), 'r')
+  } catch {
+    return ''
+  }
+  try {
+    const size = knownSize ?? (await handle.stat()).size
+    const edge = MAX_TRANSCRIPT_CORRELATION_EDGE_BYTES
+    if (size <= edge * 2) {
+      const buffer = Buffer.alloc(size)
+      await handle.read(buffer, 0, size, 0)
+      return buffer.toString('utf8')
+    }
+    const first = Buffer.alloc(edge)
+    const last = Buffer.alloc(edge)
+    await handle.read(first, 0, edge, 0)
+    await handle.read(last, 0, edge, size - edge)
+    return `${first.toString('utf8')}\n${last.toString('utf8')}`
   } finally {
     await handle.close()
   }
@@ -362,17 +417,17 @@ async function structuredTranscriptFor(
       : undefined
   }
   if (session.agent === 'codex') {
-    const document = await resolveCodexSession({
+    const locator = {
       cwd: sessionCwd(session),
       startedAt: session.startedAt,
       providerSessionId: session.providerSessionId
-    })
+    }
+    const document = session.providerSessionId
+      ? await resolveCodexSession(locator)
+      : await resolveCodexSessionForTerminal(locator, rawContent)
     if (!document) return undefined
     const titledDocument = withDurableStructuredTitle(session, document)
-    if (session.providerSessionId) return enrichSessionTitle(titledDocument)
-    return codexSessionMatchesTerminal(document, rawContent)
-      ? enrichSessionTitle(titledDocument)
-      : undefined
+    return enrichSessionTitle(titledDocument)
   }
   return undefined
 }
@@ -415,21 +470,6 @@ export async function listSessionHistory(limit = 100): Promise<AgentSessionHisto
   const entries: AgentSessionHistoryEntry[] = []
   for (const rec of byId.values()) {
     const status = rec.status === 'running' && !liveRunning.has(rec.id) ? 'exited' : rec.status
-    let hasTranscript = false
-    let transcriptBytes: number | undefined
-    let rawTail = ''
-    let rawPreview: string | undefined
-    try {
-      const s = await stat(transcriptPath(rec.id))
-      hasTranscript = s.size > 0
-      transcriptBytes = s.size
-      if (hasTranscript) {
-        rawTail = await transcriptTail(rec.id, s.size)
-        rawPreview = transcriptPreview(rawTail)
-      }
-    } catch {
-      // no transcript file — session produced no output
-    }
     const needsStructuredRefresh =
       status === 'running' ||
       !rec.providerSessionId ||
@@ -438,8 +478,27 @@ export async function listSessionHistory(limit = 100): Promise<AgentSessionHisto
       (!rec.structuredTitle && !rec.preview) ||
       (rec.agent === 'codex' &&
         (rec.structuredTitleSource === undefined || rec.structuredTitleSource === 'prompt'))
+    let hasTranscript = false
+    let transcriptBytes: number | undefined
+    let rawTail = ''
+    let correlationEvidence = ''
+    let rawPreview: string | undefined
+    try {
+      const s = await stat(transcriptPath(rec.id))
+      hasTranscript = s.size > 0
+      transcriptBytes = s.size
+      if (hasTranscript) {
+        rawTail = await transcriptTail(rec.id, s.size)
+        correlationEvidence = needsStructuredRefresh && !rec.providerSessionId
+          ? await transcriptCorrelationEvidence(rec.id, s.size)
+          : rawTail
+        rawPreview = transcriptPreview(rawTail)
+      }
+    } catch {
+      // no transcript file — session produced no output
+    }
     const structured = needsStructuredRefresh
-      ? await structuredTranscriptFor(rec, rawTail)
+      ? await structuredTranscriptFor(rec, correlationEvidence)
       : undefined
     const metadata = structured ? structuredMetadata(structured) : undefined
     const hasStructuredTranscript =
@@ -482,8 +541,12 @@ export async function readTranscript(
 ): Promise<AgentSessionTranscript> {
   const raw = await readRawTranscript(id)
   const session = (await foldIndex()).get(id)
+  const correlationEvidence =
+    session && !session.providerSessionId
+      ? await transcriptCorrelationEvidence(id)
+      : raw.content
   const structured = session
-    ? sharedStructuredTranscript(await structuredTranscriptFor(session, raw.content))
+    ? sharedStructuredTranscript(await structuredTranscriptFor(session, correlationEvidence))
     : undefined
   return { ...raw, structured }
 }
@@ -549,7 +612,14 @@ export async function pruneHistory(keep = MAX_SESSIONS): Promise<void> {
         hasStructuredTranscript,
         preview
       }
-      lines.push(JSON.stringify({ type: 'start', ...rest, status: 'running' } satisfies SessionEvent))
+      lines.push(
+        JSON.stringify({
+          type: 'start',
+          ...rest,
+          providerSessionId,
+          status: 'running'
+        } satisfies SessionEvent)
+      )
       if (rec.status === 'exited' && endedAt) {
         lines.push(
           JSON.stringify({

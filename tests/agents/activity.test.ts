@@ -1,14 +1,12 @@
 import { execFile } from 'node:child_process'
 import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startAgentActivityMonitor, __test } from '../../src/main/agents/activity'
 import { ensureClaudeActivityPlugin, codexActivityArgs } from '../../src/main/agents/hooks'
 import { ensureShims, shimDir } from '../../src/main/terminal/shim'
 import type { AgentExecutionScope } from '../../src/main/agents/scope'
 
-const execFileAsync = promisify(execFile)
 const contexts: AgentExecutionScope[] = []
 
 describe('agent activity bridge', () => {
@@ -22,6 +20,20 @@ describe('agent activity bridge', () => {
     expect(
       __test.parseActivityEvent('{"activity":"needs-input","at":"2026-07-11T12:00:00Z"}')
     ).toEqual({ activity: 'needs-input', at: '2026-07-11T12:00:00Z' })
+    expect(
+      __test.parseActivityEvent(
+        '{"activity":"working","at":"2026-07-11T12:00:00Z","providerSessionId":"11111111-1111-4111-8111-111111111111"}'
+      )
+    ).toEqual({
+      activity: 'working',
+      at: '2026-07-11T12:00:00Z',
+      providerSessionId: '11111111-1111-4111-8111-111111111111'
+    })
+    expect(
+      __test.parseActivityEvent(
+        '{"activity":"working","at":"2026-07-11T12:00:00Z","providerSessionId":"../unsafe"}'
+      )
+    ).toEqual({ activity: 'working', at: '2026-07-11T12:00:00Z' })
     expect(__test.parseActivityEvent('{"activity":"guessing","at":"now"}')).toBeUndefined()
     expect(__test.parseActivityEvent('not json')).toBeUndefined()
   })
@@ -31,17 +43,24 @@ describe('agent activity bridge', () => {
     const context = { workspaceId: 'activity-workspace', scope: { kind: 'task', taskId } } as const
     contexts.push(context)
     await ensureShims(context)
-    const received: Array<{ activity: string; at: string }> = []
-    const monitor = await startAgentActivityMonitor((activity, at) => {
-      received.push({ activity, at })
+    const providerSessionId = '22222222-2222-4222-8222-222222222222'
+    const received: Array<{ activity: string; at: string; providerSessionId?: string }> = []
+    const monitor = await startAgentActivityMonitor((activity, at, discoveredSessionId) => {
+      received.push({ activity, at, providerSessionId: discoveredSessionId })
     })
 
-    await execFileAsync(join(shimDir(context), 'gris-agent-status'), ['working'], {
-      env: { ...process.env, ...monitor.env }
+    await new Promise<void>((resolve, reject) => {
+      const child = execFile(
+        join(shimDir(context), 'gris-agent-status'),
+        ['working'],
+        { env: { ...process.env, ...monitor.env } },
+        (error) => (error ? reject(error) : resolve())
+      )
+      child.stdin?.end(JSON.stringify({ session_id: providerSessionId }))
     })
 
     await vi.waitFor(() => expect(received).toHaveLength(1))
-    expect(received[0].activity).toBe('working')
+    expect(received[0]).toMatchObject({ activity: 'working', providerSessionId })
     monitor.dispose()
   })
 

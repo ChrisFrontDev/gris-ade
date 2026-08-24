@@ -42,6 +42,16 @@ export function markAgentActivity(
   })
 }
 
+/** Bind the managed PTY to the provider's current native conversation. Hooks
+ * may report a new id after an in-place /clear, so the latest valid id wins. */
+export function markAgentProviderSession(ptyId: string, providerSessionId: string): void {
+  update((draft) => {
+    const session = draft.agentSessions.find((candidate) => candidate.id === ptyId)
+    if (!session || session.status !== 'running') return
+    session.providerSessionId = providerSessionId
+  })
+}
+
 export function markAgentExited(ptyId: string, exitCode: number): void {
   update((draft) => {
     const session = draft.agentSessions.find((s) => s.id === ptyId && s.status === 'running')

@@ -10,6 +10,11 @@ const captureAgentCheckpoint = vi.fn(
   async (_targets: unknown): Promise<CapturedAgentCheckpoint | undefined> => undefined
 )
 const persistAgentCheckpoint = vi.fn(async (_id: string, _checkpoint: unknown) => {})
+const activityMonitorHarness = vi.hoisted(() => ({
+  onActivity: undefined as
+    | ((activity: 'working' | 'needs-input' | 'finished', at: string, providerSessionId?: string) => void)
+    | undefined
+}))
 vi.mock('../../src/main/terminal/pty', () => ({
   createPty: (opts: unknown) => createPty(opts)
 }))
@@ -18,10 +23,21 @@ vi.mock('../../src/main/terminal/shim', () => ({
   shimEnv: vi.fn(() => ({ PATH: '/shimmed' }))
 }))
 vi.mock('../../src/main/agents/activity', () => ({
-  startAgentActivityMonitor: vi.fn(async () => ({
-    env: { GRIS_ADE_AGENT_ACTIVITY_FILE: '/tmp/activity.jsonl' },
-    dispose: vi.fn()
-  }))
+  startAgentActivityMonitor: vi.fn(
+    async (
+      onActivity: (
+        activity: 'working' | 'needs-input' | 'finished',
+        at: string,
+        providerSessionId?: string
+      ) => void
+    ) => {
+      activityMonitorHarness.onActivity = onActivity
+      return {
+        env: { GRIS_ADE_AGENT_ACTIVITY_FILE: '/tmp/activity.jsonl' },
+        dispose: vi.fn()
+      }
+    }
+  )
 }))
 vi.mock('../../src/main/agents/hooks', () => ({
   ensureClaudeActivityPlugin: vi.fn(async () => '/gris/claude-plugin'),
@@ -95,6 +111,7 @@ describe('spawnAgent', () => {
     createPty.mockClear()
     captureAgentCheckpoint.mockClear()
     persistAgentCheckpoint.mockClear()
+    activityMonitorHarness.onActivity = undefined
   })
 
   it('spawns inside a repo worktree when repoId is given', async () => {
@@ -170,6 +187,13 @@ describe('spawnAgent', () => {
       activity: 'needs-input',
       status: 'running'
     })
+    const providerSessionId = '22222222-2222-4222-8222-222222222222'
+    activityMonitorHarness.onActivity?.(
+      'working',
+      '9999-08-23T12:00:00.000Z',
+      providerSessionId
+    )
+    expect(getState().agentSessions[0]).toMatchObject({ providerSessionId, activity: 'working' })
     expect(captureAgentCheckpoint).toHaveBeenLastCalledWith([
       {
         repoId: 'r1',

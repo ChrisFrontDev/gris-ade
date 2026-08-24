@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import {
   codexSessionMatchesTerminal,
-  resolveCodexSession
+  resolveCodexSession,
+  resolveCodexSessionForTerminal
 } from '../../src/main/agents/codexSession'
 
 function jsonl(records: unknown[]): string {
@@ -273,6 +274,86 @@ describe('Codex structured sessions', () => {
     expect(
       codexSessionMatchesTerminal(session!, '\u001b[2Jqual é o seu modelo ?\nSou o Codex')
     ).toBe(true)
+  })
+
+  it('selects the newest terminal-correlated thread after an in-place conversation reset', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gris-codex-state-'))
+    const cwd = '/tmp/gris/codex-reset-worktree'
+    const firstSessionId = randomUUID()
+    const secondSessionId = randomUUID()
+    const startedAt = '2026-07-10T17:04:01.744Z'
+    const { statePath } = await fixture(root, cwd, firstSessionId, startedAt, 'ls', [
+      {
+        timestamp: startedAt,
+        type: 'event_msg',
+        payload: { type: 'user_message', message: 'ls' }
+      },
+      {
+        timestamp: '2026-07-10T17:04:03.000Z',
+        type: 'event_msg',
+        payload: { type: 'agent_message', message: 'I will list the workspace.' }
+      }
+    ])
+    const secondStartedAt = '2026-07-10T17:04:18.000Z'
+    const secondRolloutPath = join(root, `rollout-${secondSessionId}.jsonl`)
+    const secondPrompt = 'Integrate Sentry into the provider API'
+    const secondResponse = 'The provider needs a dedicated Sentry project and safe tracing defaults.'
+    await writeFile(
+      secondRolloutPath,
+      jsonl([
+        {
+          timestamp: secondStartedAt,
+          type: 'session_meta',
+          payload: {
+            id: secondSessionId,
+            session_id: secondSessionId,
+            timestamp: secondStartedAt,
+            cwd
+          }
+        },
+        {
+          timestamp: secondStartedAt,
+          type: 'event_msg',
+          payload: { type: 'user_message', message: secondPrompt }
+        },
+        {
+          timestamp: '2026-07-10T17:04:20.000Z',
+          type: 'event_msg',
+          payload: { type: 'agent_message', message: secondResponse }
+        }
+      ]),
+      'utf8'
+    )
+    const database = new DatabaseSync(statePath)
+    const secondCreatedAtMs = new Date(secondStartedAt).getTime()
+    database
+      .prepare(
+        'INSERT INTO threads (id, rollout_path, created_at, created_at_ms, cwd, title) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .run(
+        secondSessionId,
+        secondRolloutPath,
+        Math.floor(secondCreatedAtMs / 1000),
+        secondCreatedAtMs,
+        cwd,
+        secondPrompt
+      )
+    database.close()
+
+    const session = await resolveCodexSessionForTerminal(
+      { cwd, startedAt },
+      `\u001b[2J${secondResponse}`,
+      { statePath }
+    )
+
+    expect(session).toMatchObject({
+      sessionId: secondSessionId,
+      title: secondPrompt,
+      titleSource: 'prompt'
+    })
+    await expect(
+      resolveCodexSessionForTerminal({ cwd, startedAt }, 'unrelated terminal', { statePath })
+    ).resolves.toBeUndefined()
   })
 
   it('refuses an invalid provider id instead of querying an arbitrary thread', async () => {

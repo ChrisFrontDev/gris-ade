@@ -2,10 +2,20 @@ import type { AgentScope, WorkspaceRoot } from '@shared/types'
 import { isAgentCli, type AgentCli } from '@shared/agentCatalog'
 import { createPty } from '../terminal/pty'
 import { ensureShims, shimEnv } from '../terminal/shim'
-import { appendTranscriptChunk, recordSessionExit, recordSessionStart } from './history'
+import {
+  appendTranscriptChunk,
+  recordSessionExit,
+  recordSessionProviderIdentity,
+  recordSessionStart
+} from './history'
 import { startAgentActivityMonitor } from './activity'
 import { codexActivityArgs, ensureClaudeActivityPlugin } from './hooks'
-import { markAgentActivity, markAgentExited, registerAgentSession } from './sessions'
+import {
+  markAgentActivity,
+  markAgentExited,
+  markAgentProviderSession,
+  registerAgentSession
+} from './sessions'
 import { captureAgentCheckpoint, persistAgentCheckpoint } from './checkpoint'
 
 const PROVIDER_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{7,127}$/i
@@ -101,8 +111,13 @@ export async function spawnAgent(
   const executionScope = { workspaceId: workspace.id, scope }
   await ensureShims(executionScope)
   let id = ''
-  const activityMonitor = await startAgentActivityMonitor((activity, at) => {
-    if (id) markAgentActivity(id, activity, at)
+  const activityMonitor = await startAgentActivityMonitor((activity, at, providerSessionId) => {
+    if (!id) return
+    markAgentActivity(id, activity, at)
+    if (providerSessionId) {
+      markAgentProviderSession(id, providerSessionId)
+      void recordSessionProviderIdentity(id, providerSessionId)
+    }
   })
   try {
     const created = createPty({

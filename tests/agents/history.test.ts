@@ -11,10 +11,12 @@ import { replaceState, update } from '../../src/main/store'
 import { claudeProjectDirectory } from '../../src/main/agents/claudeSession'
 import {
   appendTranscriptChunk,
+  flushAllTranscriptsSync,
   listSessionHistory,
   pruneHistory,
   readTranscript,
   recordSessionExit,
+  recordSessionProviderIdentity,
   recordSessionRelocation,
   recordSessionStart
 } from '../../src/main/agents/history'
@@ -143,6 +145,16 @@ describe('agent session history', () => {
 
     const entry = (await listSessionHistory(1000)).find((s) => s.id === id)
     expect(entry?.status).toBe('running')
+  })
+
+  it('persists provider identity before exit so crash history can resolve exactly', async () => {
+    const id = randomUUID()
+    const providerSessionId = randomUUID()
+    await recordSessionStart(makeRecord(id))
+    await recordSessionProviderIdentity(id, providerSessionId)
+
+    const entry = (await listSessionHistory(1000)).find((session) => session.id === id)
+    expect(entry).toMatchObject({ providerSessionId, status: 'exited' })
   })
 
   it('records transcripts; exit flushes; readTranscript returns the content', async () => {
@@ -346,6 +358,128 @@ describe('agent session history', () => {
         titleSource: 'generated'
       })
     } finally {
+      if (previousHome === undefined) delete process.env.CODEX_HOME
+      else process.env.CODEX_HOME = previousHome
+    }
+  })
+
+  it('recovers the newest correlated Codex thread from the beginning of a capped-style transcript', async () => {
+    const previousHome = process.env.CODEX_HOME
+    const codexHome = await mkdtemp(join(tmpdir(), 'gris-codex-reset-home-'))
+    process.env.CODEX_HOME = codexHome
+    try {
+      const id = randomUUID()
+      const firstProviderSessionId = randomUUID()
+      const secondProviderSessionId = randomUUID()
+      const cwd = join(tmpdir(), `gris-codex-reset-worktree-${randomUUID()}`)
+      const startedAt = '2026-07-10T17:04:01.000Z'
+      const secondStartedAt = '2026-07-10T17:04:18.000Z'
+      const secondPrompt = 'Integrate Sentry into the provider API'
+      const secondResponse =
+        'The provider needs a dedicated Sentry project and safe tracing defaults.'
+      const firstRolloutPath = join(codexHome, `rollout-${firstProviderSessionId}.jsonl`)
+      const secondRolloutPath = join(codexHome, `rollout-${secondProviderSessionId}.jsonl`)
+      await writeFile(
+        firstRolloutPath,
+        [
+          JSON.stringify({
+            timestamp: startedAt,
+            type: 'session_meta',
+            payload: { id: firstProviderSessionId, session_id: firstProviderSessionId, cwd }
+          }),
+          JSON.stringify({
+            timestamp: startedAt,
+            type: 'event_msg',
+            payload: { type: 'user_message', message: 'ls' }
+          }),
+          JSON.stringify({
+            timestamp: '2026-07-10T17:04:03.000Z',
+            type: 'event_msg',
+            payload: { type: 'agent_message', message: 'I will list the workspace.' }
+          })
+        ].join('\n') + '\n',
+        'utf8'
+      )
+      await writeFile(
+        secondRolloutPath,
+        [
+          JSON.stringify({
+            timestamp: secondStartedAt,
+            type: 'session_meta',
+            payload: { id: secondProviderSessionId, session_id: secondProviderSessionId, cwd }
+          }),
+          JSON.stringify({
+            timestamp: secondStartedAt,
+            type: 'event_msg',
+            payload: { type: 'user_message', message: secondPrompt }
+          }),
+          JSON.stringify({
+            timestamp: '2026-07-10T17:04:20.000Z',
+            type: 'event_msg',
+            payload: { type: 'agent_message', message: secondResponse }
+          })
+        ].join('\n') + '\n',
+        'utf8'
+      )
+      const database = new DatabaseSync(join(codexHome, 'state_5.sqlite'))
+      database.exec(`
+        CREATE TABLE threads (
+          id TEXT PRIMARY KEY,
+          rollout_path TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          created_at_ms INTEGER,
+          cwd TEXT NOT NULL,
+          title TEXT NOT NULL
+        )
+      `)
+      const insert = database.prepare(
+        'INSERT INTO threads (id, rollout_path, created_at, created_at_ms, cwd, title) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      for (const [providerSessionId, rolloutPath, timestamp, title] of [
+        [firstProviderSessionId, firstRolloutPath, startedAt, 'ls'],
+        [secondProviderSessionId, secondRolloutPath, secondStartedAt, secondPrompt]
+      ] as const) {
+        const createdAtMs = new Date(timestamp).getTime()
+        insert.run(
+          providerSessionId,
+          rolloutPath,
+          Math.floor(createdAtMs / 1000),
+          createdAtMs,
+          cwd,
+          title
+        )
+      }
+      database.close()
+
+      configureSessionTitleGenerator(async ({ sessionId, firstPrompt }) => {
+        expect(sessionId).toBe(secondProviderSessionId)
+        expect(firstPrompt).toBe(secondPrompt)
+        return 'Integrate Sentry Provider Observability'
+      })
+      await recordSessionStart({
+        ...makeRecord(id, startedAt),
+        agent: 'codex',
+        cwd
+      })
+      appendTranscriptChunk(id, `\u001b[2J${secondResponse}\n`)
+      appendTranscriptChunk(id, 'x'.repeat(3 * 1024 * 1024))
+      flushAllTranscriptsSync()
+      const runningTranscript = await readTranscript(id)
+      expect(runningTranscript.structured).toMatchObject({
+        sessionId: secondProviderSessionId,
+        title: 'Integrate Sentry Provider Observability'
+      })
+      await recordSessionExit(id, 0)
+
+      const entry = (await listSessionHistory(1000)).find((session) => session.id === id)
+      expect(entry).toMatchObject({
+        providerSessionId: secondProviderSessionId,
+        structuredTitle: 'Integrate Sentry Provider Observability',
+        structuredTitleSource: 'generated',
+        preview: `Agent: ${secondResponse}`
+      })
+    } finally {
+      configureSessionTitleGenerator(undefined)
       if (previousHome === undefined) delete process.env.CODEX_HOME
       else process.env.CODEX_HOME = previousHome
     }

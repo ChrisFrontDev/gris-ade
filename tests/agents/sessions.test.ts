@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   markAgentActivity,
   markAgentExited,
+  markAgentProviderSession,
   registerAgentSession
 } from '../../src/main/agents/sessions'
 import { getState, replaceState } from '../../src/main/store'
@@ -59,6 +60,21 @@ describe('agent session registry', () => {
       activity: 'finished',
       status: 'exited'
     })
+  })
+
+  it('tracks the latest provider conversation only while the PTY is running', () => {
+    spawn('pty-provider')
+    markAgentProviderSession('pty-provider', '11111111-1111-4111-8111-111111111111')
+    markAgentProviderSession('pty-provider', '22222222-2222-4222-8222-222222222222')
+    expect(getState().agentSessions[0].providerSessionId).toBe(
+      '22222222-2222-4222-8222-222222222222'
+    )
+
+    markAgentExited('pty-provider', 0)
+    markAgentProviderSession('pty-provider', '33333333-3333-4333-8333-333333333333')
+    expect(getState().agentSessions[0].providerSessionId).toBe(
+      '22222222-2222-4222-8222-222222222222'
+    )
   })
 
   it('ignores exits for unknown ptys (non-agent terminals)', () => {

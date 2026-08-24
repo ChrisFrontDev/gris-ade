@@ -10,6 +10,7 @@ type AgentActivity = NonNullable<AgentSessionRecord['activity']>
 interface ActivityEvent {
   activity: AgentActivity
   at: string
+  providerSessionId?: string
 }
 
 export interface AgentActivityMonitor {
@@ -18,6 +19,7 @@ export interface AgentActivityMonitor {
 }
 
 const ACTIVITIES = new Set<AgentActivity>(['working', 'needs-input', 'finished'])
+const PROVIDER_SESSION_ID_RE = /^[a-z0-9][a-z0-9_-]{7,127}$/i
 
 function activityDir(): string {
   return join(app.getPath('userData'), 'agent-activity')
@@ -28,7 +30,14 @@ function parseActivityEvent(line: string): ActivityEvent | undefined {
     const value = JSON.parse(line) as Partial<ActivityEvent>
     if (!value.activity || !ACTIVITIES.has(value.activity) || !value.at) return undefined
     if (Number.isNaN(Date.parse(value.at))) return undefined
-    return { activity: value.activity, at: value.at }
+    const providerSessionId = value.providerSessionId?.trim()
+    return {
+      activity: value.activity,
+      at: value.at,
+      ...(providerSessionId && PROVIDER_SESSION_ID_RE.test(providerSessionId)
+        ? { providerSessionId }
+        : {})
+    }
   } catch {
     return undefined
   }
@@ -40,7 +49,7 @@ function parseActivityEvent(line: string): ActivityEvent | undefined {
  * to the hook configuration.
  */
 export async function startAgentActivityMonitor(
-  onActivity: (activity: AgentActivity, at: string) => void
+  onActivity: (activity: AgentActivity, at: string, providerSessionId?: string) => void
 ): Promise<AgentActivityMonitor> {
   const dir = activityDir()
   const eventFile = join(dir, `${randomUUID()}.jsonl`)
@@ -63,7 +72,7 @@ export async function startAgentActivityMonitor(
     for (const line of lines) {
       if (!line.trim()) continue
       const event = parseActivityEvent(line)
-      if (event) onActivity(event.activity, event.at)
+      if (event) onActivity(event.activity, event.at, event.providerSessionId)
     }
   }
 

@@ -164,24 +164,25 @@ function rowTimestampMs(row: CodexThreadRow): number {
   return row.created_at_ms ?? row.created_at * 1000
 }
 
-async function matchingThread(
+async function matchingThreads(
   locator: CodexSessionLocator,
   statePath: string,
   maxStartDeltaMs: number
-): Promise<CodexThreadRow | undefined> {
-  if (locator.providerSessionId && !SESSION_ID_RE.test(locator.providerSessionId)) return undefined
+): Promise<CodexThreadRow[]> {
+  if (locator.providerSessionId && !SESSION_ID_RE.test(locator.providerSessionId)) return []
   const rows = readThreadRows(statePath, locator.providerSessionId, locator.cwd)
   if (locator.providerSessionId) {
-    return rows.find((row) => sameCwd(row.cwd, locator.cwd))
+    return rows.filter((row) => sameCwd(row.cwd, locator.cwd))
   }
-  if (!locator.cwd) return undefined
+  if (!locator.cwd) return []
   const expected = new Date(locator.startedAt).getTime()
-  if (!Number.isFinite(expected)) return undefined
+  if (!Number.isFinite(expected)) return []
   return rows
     .filter((row) => sameCwd(row.cwd, locator.cwd))
     .map((row) => ({ row, delta: Math.abs(rowTimestampMs(row) - expected) }))
     .filter(({ delta }) => delta <= maxStartDeltaMs)
-    .sort((left, right) => left.delta - right.delta)[0]?.row
+    .sort((left, right) => left.delta - right.delta)
+    .map(({ row }) => row)
 }
 
 async function parseCodexRollout(
@@ -252,24 +253,18 @@ async function parseCodexRollout(
   return value
 }
 
-/** Resolve one Gris PTY launch through Codex's authoritative thread index and rollout JSONL. */
-export async function resolveCodexSession(
-  locator: CodexSessionLocator,
-  options: CodexSessionOptions = {}
+async function documentForRow(
+  row: CodexThreadRow,
+  locator: CodexSessionLocator
 ): Promise<CodexSessionDocument | undefined> {
-  const statePath = options.statePath ?? (await currentStatePath())
-  if (!statePath) return undefined
-  const row = await matchingThread(
-    locator,
-    statePath,
-    options.maxStartDeltaMs ?? MAX_START_DELTA_MS
-  )
-  if (!row || !SESSION_ID_RE.test(row.id) || basename(row.rollout_path).endsWith('.jsonl') === false) {
+  if (!SESSION_ID_RE.test(row.id) || basename(row.rollout_path).endsWith('.jsonl') === false) {
     return undefined
   }
   try {
     const document = await parseCodexRollout(row.rollout_path, row.id)
-    if (document.sessionId !== row.id || !sameCwd(document.cwd ?? row.cwd, locator.cwd)) return undefined
+    if (document.sessionId !== row.id || !sameCwd(document.cwd ?? row.cwd, locator.cwd)) {
+      return undefined
+    }
     const explicitTitle = row.name?.trim() || undefined
     const providerTitle = row.title.trim() || undefined
     const firstPrompt = document.messages.find((message) => message.role === 'user')?.text
@@ -288,4 +283,42 @@ export async function resolveCodexSession(
   } catch {
     return undefined
   }
+}
+
+async function resolveCodexSessionCandidates(
+  locator: CodexSessionLocator,
+  options: CodexSessionOptions = {}
+): Promise<CodexSessionDocument[]> {
+  const statePath = options.statePath ?? (await currentStatePath())
+  if (!statePath) return []
+  const rows = await matchingThreads(
+    locator,
+    statePath,
+    options.maxStartDeltaMs ?? MAX_START_DELTA_MS
+  )
+  const documents = await Promise.all(rows.map((row) => documentForRow(row, locator)))
+  return documents.filter((document): document is CodexSessionDocument => document !== undefined)
+}
+
+/** Resolve one Gris PTY launch through Codex's authoritative thread index and rollout JSONL. */
+export async function resolveCodexSession(
+  locator: CodexSessionLocator,
+  options: CodexSessionOptions = {}
+): Promise<CodexSessionDocument | undefined> {
+  return (await resolveCodexSessionCandidates(locator, options))[0]
+}
+
+/** Legacy launches lack an exact provider id. Prove candidate ownership from
+ * terminal conversation text, then prefer the newest matching thread so an
+ * in-place /clear follows the conversation the user actually continued. */
+export async function resolveCodexSessionForTerminal(
+  locator: CodexSessionLocator,
+  rawTerminal: string,
+  options: CodexSessionOptions = {}
+): Promise<CodexSessionDocument | undefined> {
+  const candidates = await resolveCodexSessionCandidates(locator, options)
+  if (locator.providerSessionId) return candidates[0]
+  return candidates
+    .filter((document) => codexSessionMatchesTerminal(document, rawTerminal))
+    .sort((left, right) => (right.startedAt ?? '').localeCompare(left.startedAt ?? ''))[0]
 }
