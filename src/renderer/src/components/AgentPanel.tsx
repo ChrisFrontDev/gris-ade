@@ -596,11 +596,12 @@ export function AgentPanel({
                           {title}
                         </h3>
                       </button>
-                      {isExpanded && (
+                      {canResume ? (
                         <button
                           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-white/[0.07] text-foreground outline-none hover:bg-white/[0.11] focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30"
                           disabled={!canResume || resumingId === session.id}
                           title={`Resume in ${resumeLabel}`}
+                          aria-label={`Resume ${title} in ${resumeLabel}`}
                           onClick={() =>
                             void resumeInContext(session, providerSessionId, repoName)
                           }
@@ -611,7 +612,7 @@ export function AgentPanel({
                             <Play size={14} />
                           )}
                         </button>
-                      )}
+                      ) : null}
                       <button
                         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-white/[0.05] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
                         title={isExpanded ? 'Collapse session' : 'Expand session'}
@@ -702,6 +703,9 @@ export function AgentPanel({
                         hasTerminal={hasTerminal}
                         hasConversation={hasConversation}
                         hasTerminalReplay={hasTranscript}
+                        canResume={canResume}
+                        resuming={resumingId === session.id}
+                        resumeLabel={resumeLabel}
                         canReview={canReview}
                         canMoveToWorktree={canMoveToWorktree}
                         canReveal={!!revealPath}
@@ -712,6 +716,9 @@ export function AgentPanel({
                         }
                         onOpenTerminalReplay={() =>
                           void openTranscript(session, structuredTitle, 'terminal')
+                        }
+                        onResume={() =>
+                          void resumeInContext(session, providerSessionId, repoName)
                         }
                         onReview={() => void reviewAgentChanges(session, title)}
                         onMoveToWorktree={() =>

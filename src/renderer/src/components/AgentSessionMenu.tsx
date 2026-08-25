@@ -1,5 +1,14 @@
 import { useEffect, useRef } from 'react'
-import { FileDiff, FolderGit2, FolderOpen, Play, ScrollText, SquareTerminal } from 'lucide-react'
+import {
+  FileDiff,
+  FolderGit2,
+  FolderOpen,
+  Loader2,
+  Play,
+  RotateCcw,
+  ScrollText,
+  SquareTerminal
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** Compact overflow actions for one agent-history row. */
@@ -9,6 +18,9 @@ export function AgentSessionMenu({
   hasTerminal,
   hasConversation,
   hasTerminalReplay,
+  canResume,
+  resuming,
+  resumeLabel,
   canReview,
   canMoveToWorktree,
   canReveal,
@@ -16,6 +28,7 @@ export function AgentSessionMenu({
   onOpenTerminal,
   onOpenConversation,
   onOpenTerminalReplay,
+  onResume,
   onReview,
   onMoveToWorktree,
   onReveal,
@@ -26,6 +39,9 @@ export function AgentSessionMenu({
   hasTerminal: boolean
   hasConversation: boolean
   hasTerminalReplay: boolean
+  canResume: boolean
+  resuming: boolean
+  resumeLabel: string
   canReview: boolean
   canMoveToWorktree: boolean
   canReveal: boolean
@@ -33,20 +49,21 @@ export function AgentSessionMenu({
   onOpenTerminal: () => void
   onOpenConversation: () => void
   onOpenTerminalReplay: () => void
+  onResume: () => void
   onReview: () => void
   onMoveToWorktree: () => void
   onReveal: () => void
   onClose: () => void
 }): React.JSX.Element {
-  const firstAction = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const width = 216
   const left = Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))
-  const top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - 208))
+  const top = Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - 240))
   const row =
     'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[11px] outline-none hover:bg-accent focus:bg-accent disabled:pointer-events-none disabled:opacity-35'
 
   useEffect(() => {
-    firstAction.current?.focus()
+    menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
     const keydown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onClose()
     }
@@ -63,13 +80,26 @@ export function AgentSessionMenu({
     <>
       <div className="fixed inset-0 z-[70]" onMouseDown={onClose} onContextMenu={onClose} />
       <div
+        ref={menuRef}
         className="fixed z-[80] w-[216px] rounded-lg border border-white/10 bg-panel/95 p-1.5 shadow-2xl ring-1 ring-black/50 backdrop-blur-xl"
         style={{ left, top }}
         role="menu"
         aria-label={`Actions for ${title}`}
       >
         <button
-          ref={firstAction}
+          className={row}
+          disabled={!canResume || resuming}
+          title={
+            canResume
+              ? `Resume this agent conversation in ${resumeLabel}`
+              : 'This conversation cannot be resumed in its original context'
+          }
+          onClick={() => run(onResume)}
+        >
+          {resuming ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
+          Resume conversation
+        </button>
+        <button
           className={row}
           disabled={!hasTerminal}
           onClick={() => run(onOpenTerminal)}
