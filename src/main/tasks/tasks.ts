@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { readdir, rmdir } from 'node:fs/promises'
-import { join, sep } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import type {
   BoardColumn,
   CleanupDecision,
@@ -393,9 +394,9 @@ export async function cleanupPlan(
   const task = mustGetTask(workspace, taskId)
 
   const dirtyByWorktreeId: Record<string, boolean> = {}
-  await Promise.allSettled(
+  await Promise.all(
     task.worktrees
-      .filter((wt) => wt.setupState === 'ready')
+      .filter((wt) => wt.setupState === 'ready' || worktreePathExists(wt.path))
       .map(async (wt) => {
         const status = await getRepoStatus(wt.id, wt.path)
         // gris-ade's generated files (.claude/settings.json) are
@@ -407,6 +408,14 @@ export async function cleanupPlan(
       })
   )
   return { entries: planCleanup(workspace, task, dirtyByWorktreeId) }
+}
+
+function canonicalCleanupPath(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
 }
 
 export async function cleanupTask(
@@ -421,6 +430,9 @@ export async function cleanupTask(
   validateCleanupDecisions(entries, decisions)
 
   const removedIds = new Set<string>()
+  const deletedIds = new Set<string>()
+  const detachedPaths = new Set(task.detachedWorktreePaths ?? [])
+  const retainedPaths = new Set(workspace.tasks.flatMap((t) => t.detachedWorktreePaths ?? []))
 
   // nested layout: children live INSIDE the root worktree — delete the
   // deepest paths first so removing the root never rips a child out from
@@ -435,25 +447,34 @@ export async function cleanupTask(
 
     if (decision === 'detach') {
       removedIds.add(entry.worktreeId)
+      detachedPaths.add(entry.path)
+      retainedPaths.add(entry.path)
       continue
     }
 
     // a skipped/detached (or delete-failed) worktree still physically
     // inside this one would be destroyed with it — refuse the removal
+    const parentPath = canonicalCleanupPath(entry.path)
     const nestedSurvivor = task.worktrees.find(
       (wt) =>
         wt.id !== entry.worktreeId &&
-        !removedIds.has(wt.id) &&
-        wt.path.startsWith(entry.path + sep)
+        !deletedIds.has(wt.id) &&
+        canonicalCleanupPath(wt.path).startsWith(parentPath + sep)
     )
-    if (nestedSurvivor) {
+    const retainedSurvivor = [...retainedPaths].find(
+      (path) => worktreePathExists(path) && canonicalCleanupPath(path).startsWith(parentPath + sep)
+    )
+    if (nestedSurvivor || retainedSurvivor) {
       update((draft) => {
         const wt = draft.workspaces
           .find((w) => w.id === workspaceId)
           ?.tasks.find((t) => t.id === taskId)
           ?.worktrees.find((x) => x.id === entry.worktreeId)
         if (wt) {
-          wt.setupError = `not deleted: the ${mustGetRepo(workspace, nestedSurvivor.repoId).name} worktree still lives inside this one`
+          const survivor = nestedSurvivor
+            ? mustGetRepo(workspace, nestedSurvivor.repoId).name
+            : retainedSurvivor
+          wt.setupError = `not deleted: the ${survivor} worktree still lives inside this one`
         }
       })
       continue
@@ -471,6 +492,7 @@ export async function cleanupTask(
         await deleteBranch(repo.path, entry.branch).catch(() => undefined)
       }
       removedIds.add(entry.worktreeId)
+      deletedIds.add(entry.worktreeId)
     } catch (error) {
       update((draft) => {
         const wt = draft.workspaces
@@ -492,6 +514,7 @@ export async function cleanupTask(
     const t = ws?.tasks.find((x) => x.id === taskId)
     if (!ws || !t) return
     t.worktrees = t.worktrees.filter((wt) => !removedIds.has(wt.id))
+    t.detachedWorktreePaths = [...detachedPaths].filter(worktreePathExists)
     if (t.worktrees.length === 0) t.status = 'cleaned'
     t.effectiveRootPath = computeEffectiveRoot(ws, t)
     // a cleaned task can no longer be the working context

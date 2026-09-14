@@ -248,7 +248,7 @@ The center never merges or pushes. Source Control handles explicit Git operation
 Opening the task ellipsis renders `TaskActionsMenu` inside the shared `OpenInMenu` shell.
 
 1. The menu immediately calls `task:cleanupPlan`.
-2. Main reads live Git status for each ready task worktree. Generated agent configuration is excluded from dirty-state calculation.
+2. Main reads live Git status for each ready task worktree and every existing failed/pending worktree directory. Any status failure rejects planning and cleanup before deletion; the renderer displays the error and blocks submission. Generated agent configuration is excluded from dirty-state calculation.
 3. The renderer passes the returned entries to pure `directTaskCleanup`:
    - Gris-created entries become `delete` decisions;
    - externally attached entries become `detach` decisions;
@@ -256,7 +256,7 @@ Opening the task ellipsis renders `TaskActionsMenu` inside the shared `OpenInMen
 4. The first destructive click changes the menu action to “Click again” and displays exact consequences. No mutation occurs.
 5. The second click invokes `task:cleanup` with explicit decisions and `deleteBranches: false`.
 6. Main recomputes the cleanup plan, validates decision IDs, and orders entries deepest-path-first.
-7. Attached entries are removed from Gris ADE state only; their directories and Git worktree registrations remain untouched.
+7. Detached entries are removed from the operational worktree list only; their directories and Git worktree registrations remain untouched. Their paths persist as cleanup guards on the task, so later attempts and restarts cannot remove a containing worktree while those directories exist.
 8. Created entries are removed through `git worktree remove --force`. The force flag is safe only because live planning plus explicit decisions are the policy gate; generated untracked files would otherwise make clean worktrees appear non-removable.
 9. A parent worktree is not deleted while a skipped, detached, or failed nested child remains inside it.
 10. Removed worktree records and transient status are cleared. If none remain, the task becomes `cleaned`, an active task context is cleared, and only that task's recorded empty `worktreeSetPath` is removed. The workspace's current future-task preference is not consulted.

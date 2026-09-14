@@ -1,3 +1,4 @@
+import { constants } from 'node:fs'
 import {
   cp,
   lstat,
@@ -70,22 +71,34 @@ export async function readFileForEditor(path: string): Promise<{ content: string
   return binary ? { content: '', binary } : { content: buffer.toString('utf8'), binary }
 }
 
-function insideWorkspace(workspaces: WorkspaceRoot[], path: string): boolean {
-  return workspaces.some((workspace) =>
-    [workspace.path, ...workspace.tasks.flatMap((task) => task.worktrees.map((worktree) => worktree.path))]
-      .some((root) => path === root || path.startsWith(root + sep))
-  )
-}
-
 export async function writeFileFromEditor(
   workspaces: WorkspaceRoot[],
   path: string,
   content: string
 ): Promise<void> {
-  if (!insideWorkspace(workspaces, path)) {
-    throw new Error('Refusing to write outside registered workspaces and worktrees')
+  const parent = await authorizeParent(workspaces, dirname(path))
+  const candidate = join(parent, basename(path))
+  let target: string
+  try {
+    target = await realpath(candidate)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    // A missing ordinary file may be recreated by Save. A dangling symlink
+    // must not turn that fallback into creation at an unchecked destination.
+    const entry = await lstat(candidate).catch((cause: NodeJS.ErrnoException) => {
+      if (cause.code === 'ENOENT') return undefined
+      throw cause
+    })
+    if (entry) throw error
+    await writeFile(candidate, content, { encoding: 'utf8', flag: 'wx' })
+    return
   }
-  await writeFile(path, content, 'utf8')
+  await authorizeParent(workspaces, dirname(target))
+  // Use the authorized canonical target and refuse a final symlink swap.
+  await writeFile(target, content, {
+    encoding: 'utf8',
+    flag: constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW
+  })
 }
 
 function containsPath(root: string, candidate: string): boolean {

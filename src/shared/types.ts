@@ -138,6 +138,8 @@ export interface TaskRecord {
   /** Absolute directory allocated to this task's linked worktree set.
    * Optional only for persisted records created before external roots existed. */
   worktreeSetPath?: string
+  /** Detached directories retained only as cleanup guards, not operational worktrees. */
+  detachedWorktreePaths?: string[]
   /** root repo's task worktree when the root repo is in scope, else the workspace root path */
   effectiveRootPath: string
   createdAt: string

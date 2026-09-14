@@ -100,3 +100,46 @@ describe('createEntry', () => {
     expect(await readFile(created.path, 'utf8')).toBe('editable')
   })
 })
+
+describe('editor write containment', () => {
+  it('rejects external file links, parent links, traversal, and dangling links', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'gris-write-'))
+    cleanup.push(base)
+    const root = join(base, 'workspace')
+    const outside = join(base, 'outside')
+    await mkdir(root)
+    await mkdir(outside)
+    const target = join(outside, 'keep.txt')
+    await writeFile(target, 'original')
+    await symlink(target, join(root, 'file-link'))
+    await symlink(outside, join(root, 'parent-link'))
+    await symlink(join(outside, 'missing.txt'), join(root, 'dangling-link'))
+    for (const path of [
+      join(root, 'file-link'), join(root, 'parent-link', 'keep.txt'),
+      `${root}/../outside/keep.txt`, join(root, 'dangling-link'),
+      join(root, 'parent-link', 'new.txt')
+    ]) {
+      await expect(writeFileFromEditor([workspace(root)], path, 'overwritten')).rejects.toThrow()
+      expect(await readFile(target, 'utf8')).toBe('original')
+    }
+    await expect(stat(join(outside, 'missing.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(stat(join(outside, 'new.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('saves ordinary files, missing files, and internal links through canonical workspace aliases', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'gris-write-'))
+    cleanup.push(base)
+    const root = join(base, 'workspace')
+    const alias = join(base, 'alias')
+    await mkdir(root)
+    await symlink(root, alias)
+    const ws = workspace(alias)
+    const target = join(root, 'notes.txt')
+    await writeFileFromEditor([ws], join(alias, 'notes.txt'), 'created')
+    await symlink('notes.txt', join(root, 'internal-link'))
+    await writeFileFromEditor([ws], join(alias, 'internal-link'), 'updated')
+    expect(await readFile(target, 'utf8')).toBe('updated')
+    await writeFileFromEditor([ws], target, '')
+    expect(await readFile(target, 'utf8')).toBe('')
+  })
+})

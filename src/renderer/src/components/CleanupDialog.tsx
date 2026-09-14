@@ -46,6 +46,9 @@ export function CleanupDialog({
         setEntries(entries)
         setDecisions(Object.fromEntries(entries.map((e) => [e.worktreeId, e.defaultAction])))
       })
+      .catch((cause: unknown) => {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      })
   }, [workspace.id, task.id])
 
   async function execute(): Promise<void> {
@@ -76,7 +79,9 @@ export function CleanupDialog({
         </p>
 
         {!entries ? (
-          <p className="text-sm text-muted-foreground">Checking worktree state…</p>
+          <p className="text-sm text-muted-foreground">
+            {error ? 'Cleanup is blocked because worktree state could not be checked.' : 'Checking worktree state…'}
+          </p>
         ) : (
           <div className="space-y-2">
             {entries.map((entry) => {

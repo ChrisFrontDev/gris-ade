@@ -78,6 +78,7 @@ describe('persistence strips transient state', () => {
           title: 'T',
           repoScopes: {},
           worktrees: [],
+          detachedWorktreePaths: ['/ws/worktrees/s/root/child'],
           effectiveRootPath: '/ws',
           createdAt: '2026-01-01T00:00:00.000Z',
           status: 'active',
@@ -114,6 +115,7 @@ describe('persistence strips transient state', () => {
       setAt: '2026-01-02T00:00:00.000Z'
     })
     expect(loaded.workspaces[0].tasks[0].delivery?.verification?.heads).toEqual({ r1: 'abc' })
+    expect(loaded.workspaces[0].tasks[0].detachedWorktreePaths).toEqual(['/ws/worktrees/s/root/child'])
   })
 
   it('state files written before openTargets existed load with an empty list', async () => {
