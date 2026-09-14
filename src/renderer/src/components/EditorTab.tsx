@@ -112,7 +112,7 @@ export function EditorTab({ path }: { path: string }): React.JSX.Element {
           <Suspense fallback={<p className="p-4 text-xs text-muted-foreground">loading editor…</p>}>
             <MonacoEditor
               path={path}
-              initialValue={initial}
+              initialValue={valueRef.current}
               onChange={(value) => {
                 valueRef.current = value
                 if (!dirtyRef.current) {
